@@ -96,7 +96,7 @@ gem 'rswag-api'
 gem 'rswag-ui'
 
 # Model Context Protocol server (POST /mcp) — lets Claude search and read vacancies
-gem 'mcp', '~> 1.11'
+gem 'mcp', '~> 1.12'
 
 group :development, :test do
   # Load environment variables from .env
