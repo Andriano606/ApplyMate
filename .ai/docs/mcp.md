@@ -54,13 +54,18 @@ Ids are hashids everywhere (`to_param`), never bare integers.
 The web search bar always sends a consistent state, a model calling the write tools may not — and
 `Vacancy::Operation::BuildSearchQuery` would silently search for something else (it splits every
 tag on commas and fills missing ops with `and`). `Mcp::Operation::SavedFilterInput` therefore
-refuses, with a readable `mcp.errors.saved_filter_*` message: a tag containing a comma, an
+refuses, with a readable `mcp.errors.saved_filter_*` message: a tag containing a comma, a tag that
+`Vacancy::Operation::ParseSearchExpression` reads as more than one phrase (and/or/parentheses —
+`saved_filter_tag_expression`; quotes a phrase does not need are stripped before saving), an
 `include_ops` count other than `include_tags.size - 1`, and a filter with no tags at all. Op values
 are checked earlier by the tool schema (`enum` of `BuildSearchQuery::OPS`). A rename alone never
 re-checks the stored ops, so old web data cannot block it. Another user's filter id is reported as
 unknown, like a stale one (`mcp.errors.unknown_saved_filter`). The tool descriptions carry the
-matching rules (`Mcp::Tool::CreateSavedFilter::SYNTAX`) — notably that a one-word `exclude_tags`
-entry is a prefix match anywhere in the text, so multi-word phrases are safer.
+matching rules (`Mcp::Tool::CreateSavedFilter::SYNTAX`) — notably that every tag must be one
+phrase with all the logic in `include_ops` (the search bar renders each tag as a pill and each op as
+a clickable and/or/g_or toggle, so a whole expression packed into one tag is an uneditable pill), and
+that a one-word `exclude_tags` entry is a prefix match anywhere in the text, so multi-word phrases
+are safer.
 
 ### How search composes
 

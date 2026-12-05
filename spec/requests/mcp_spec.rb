@@ -609,13 +609,13 @@ RSpec.describe 'MCP endpoint', type: :request do
     it 'saves the filter as a web preset and the user\'s default, joining tags with and by default' do
       data = nil
       expect do
-        data = tool_data('create_saved_filter', { name: 'RoR', include_tags: [ '"ruby on rails" or "ruby developer"', 'remote' ],
+        data = tool_data('create_saved_filter', { name: 'RoR', include_tags: [ 'ruby on rails', 'remote' ],
                                                   exclude_tags: [ 'data engineer' ] })
       end.to change { user.saved_filters.count }.by(1)
 
       filter = user.saved_filters.sole
       expect(data['saved_filter']).to eq('id' => filter.to_param, 'name' => 'RoR',
-                                         'include_tags' => [ '"ruby on rails" or "ruby developer"', 'remote' ],
+                                         'include_tags' => [ 'ruby on rails', 'remote' ],
                                          'include_ops' => [ 'and' ], 'exclude_tags' => [ 'data engineer' ])
       expect(user.reload.default_saved_filter).to eq(filter)
     end
@@ -628,6 +628,14 @@ RSpec.describe 'MCP endpoint', type: :request do
       expect(found['vacancies'].map { |v| v['id'] }).to eq([ rails_vacancy.to_param ])
     end
 
+    it 'drops quotes a phrase does not need and keeps the ones that guard operator words' do
+      tool_data('create_saved_filter', { name: 'Quoted', include_tags: [ '"ruby on rails"', '"react and redux"' ],
+                                         include_ops: [ 'or' ], exclude_tags: [ '"data engineer"' ] })
+
+      expect(user.saved_filters.sole).to have_attributes(include_tags: [ 'ruby on rails', '"react and redux"' ],
+                                                          exclude_tags: [ 'data engineer' ])
+    end
+
     it 'keeps explicit ops' do
       tool_data('create_saved_filter', { name: 'Either', include_tags: %w[rails python remote], include_ops: %w[or g_or] })
 
@@ -636,6 +644,9 @@ RSpec.describe 'MCP endpoint', type: :request do
 
     {
       'a tag with a comma' => [ { include_tags: [ 'ruby, rails' ] }, 'ruby, rails' ],
+      'an include tag holding an expression' => [ { include_tags: [ 'rails or ruby' ] }, 'rails or ruby' ],
+      'an include tag with a parenthesised group' => [ { include_tags: [ 'ruby (remote)' ] }, 'ruby (remote)' ],
+      'an exclude tag holding an expression' => [ { include_tags: [ 'rails' ], exclude_tags: [ 'php і java' ] }, 'php і java' ],
       'too few ops' => [ { include_tags: %w[a b c], include_ops: [ 'and' ] }, 'include_ops' ],
       'too many ops' => [ { include_tags: [ 'a' ], include_ops: [ 'and' ] }, 'include_ops' ],
       'an empty filter' => [ { include_tags: [ '  ' ], exclude_tags: [] }, 'include_tags' ]

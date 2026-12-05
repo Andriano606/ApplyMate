@@ -325,6 +325,10 @@ en:
         to join the tags with and.'
       saved_filter_tag_comma: Tag "%{tag}" contains a comma — the search splits tags
         on commas. Split it into separate tags or join the parts with or.
+      saved_filter_tag_expression: Tag "%{tag}" is a whole expression — each tag must
+        be one phrase. Put every phrase in its own tag and join them with include_ops
+        (and / or / g_or for a parenthesised OR group); no and/or/parentheses inside
+        a tag.
       unknown_feedback: Feedback "%{id}" not found — list_feedback returns the current
         ids.
       unknown_saved_filter: Saved filter "%{id}" not found. list_saved_filters returns

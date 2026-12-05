@@ -33,7 +33,21 @@ module Mcp::Operation::SavedFilterInput
     tags = Array(values).map { |tag| tag.to_s.strip }.reject(&:blank?)
     with_comma = tags.find { |tag| tag.include?(',') }
     refuse!(I18n.t('mcp.errors.saved_filter_tag_comma', tag: with_comma)) if with_comma
-    tags
+    tags.map { |tag| single_phrase(tag) }
+  end
+
+  # The search bar shows every tag as one pill and every op between pills as a toggle the user
+  # clicks, so a tag must be a single phrase: and/or/parentheses packed into it make one pill
+  # nobody can edit. Quotes are dropped when the phrase reads the same without them.
+  def single_phrase(tag)
+    node = parse_expression(tag)
+    refuse!(I18n.t('mcp.errors.saved_filter_tag_expression', tag:)) unless node.is_a?(Vacancy::Operation::ParseSearchExpression::Phrase)
+
+    parse_expression(node.text) == node ? node.text : tag
+  end
+
+  def parse_expression(text)
+    run_operation(Vacancy::Operation::ParseSearchExpression, { text: }).model
   end
 
   def clean_ops(params, include_tags, current)
