@@ -1,6 +1,6 @@
 # Vacancy Bank Architecture
 
-ApplyMate is a vacancy bank: it keeps the list of live vacancies from several job boards (DOU, Djinni) up to date through free proxies it takes from the separate **ProxyMate** service (which collects them, checks each one on each job site and obtains Cloudflare tokens), and lets users search and filter them (Elasticsearch).
+ApplyMate is a vacancy bank: it keeps the list of live vacancies from several job boards (DOU, Djinni, We Work Remotely) up to date through free proxies it takes from the separate **ProxyMate** service (which collects them, checks each one on each job site and obtains Cloudflare tokens), and lets users search and filter them (Elasticsearch).
 
 ## Module Boundaries
 
@@ -40,11 +40,11 @@ A scraper receives `(source, client)`, makes the HTTP calls it needs through `@c
 Transport failures, `429/502/503/504`, Cloudflare block/challenge pages and blocked/empty pages raise `ApplyMate::Scraper::Base::DeadProxyError` (a plain short reason as the message: `HTTP 403 Cloudflare`, `empty job list (proxy rate-limited)`, curl's error text); `SyncVacancies` drops that proxy from the pool for the round and retries the page on another. Nothing is reported to ProxyMate; the proxy comes back in the pool's next round (`.ai/docs/sync_vacancies.md`).
 
 **Behaviour switches live in the scraper class API.**
-`listing_url(source)`, `proxy_site` (ProxyMate site slug; no default — `NotImplementedError`), `fetches_description?`, `http_client_class` are class methods on `Scraper::Base`; callers (sync, totals widget) call them instead of comparing scraper names.
+`listing_url(source)`, `proxy_site` (ProxyMate site slug; no default — `NotImplementedError`), `fetches_description?`, `lists_pages?`, `http_client_class` are class methods on `Scraper::Base`; callers (sync, totals widget) call them instead of comparing scraper names.
 
 ## Adding a new job board
 
-1. Create `app/concepts/apply_mate/scraper/my_site.rb` inheriting `ApplyMate::Scraper::Base`: constructor `(source, client)`, `fetch_listing(page:)`; override `proxy_site` (required — the slug of the site in ProxyMate's `GET /api/v1/sites`; ask for the site to be added there first), `listing_url`, `http_client_class`, and (`fetches_description?` + `fetch_description(url)`) only if needed.
+1. Create `app/concepts/apply_mate/scraper/my_site.rb` inheriting `ApplyMate::Scraper::Base`: constructor `(source, client)`, `fetch_listing(page:)`; override `proxy_site` (required — the slug of the site in ProxyMate's `GET /api/v1/sites`; ask for the site to be added there first), `listing_url`, `http_client_class`, (`lists_pages?` + `list_pages`) when the pages are read from the site at run start — e.g. We Work Remotely's category feeds, and (`fetches_description?` + `fetch_description(url)`) only if needed.
 2. Add `'ApplyMate::Scraper::MySite'` to `Source::SCRAPERS` in `app/models/source.rb` (it validates inclusion and feeds the admin source form select).
 3. Create the `Source` row (admin UI: name, `base_url`, logo, scraper). Seeds for development live in `db/seeds/development/`.
 4. Add a spec for the scraper (see `.ai/docs/rspec.md`) — `SyncVacancies` picks the new source up through `Source.all`.

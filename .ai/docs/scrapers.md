@@ -153,12 +153,35 @@ end
 
 `Source::SCRAPERS` lists allowed class name strings. Add the new class there.
 
+### Sources that list their own pages — `lists_pages?` / `list_pages`
+
+`Scraper.lists_pages?` switches how the sync walks a source. The default `false` means
+"paginate": pages `1..MAX_PAGES` are queued and the listing ends at a page confirmed empty
+`LAST_PAGE_CONFIRMATIONS` times. `true` means the pages are read from the site at the start of
+every run: `SyncVacancies#listing_pages` calls the scraper's `list_pages` once (one proxied
+request; `DeadProxyError` → drop the proxy, retry on another; pool exhausted → `stop[0]` →
+`NoProxiesError`, nothing deleted), queues the keys it returned (`.uniq.first(MAX_PAGES)`), and
+calls `fetch_listing(page: key)` once per key. An empty page is then just empty — it is marked
+done, it does not end the listing and is not retried.
+
+**We Work Remotely** (`ApplyMate::Scraper::WeWorkRemotely`, ProxyMate site `we-work-remotely`)
+is one. Its category pages have no pagination, and each category's RSS feed
+(`/categories/<slug>.rss`) carries every live vacancy of the category with the full
+description (`fetches_description?` == `false`). `list_pages` reads the category slugs from the
+navigation of `CATEGORY_URL` (the back-end category page — the one ProxyMate checks proxies on;
+`/categories/<slug>` links, `.rss` ones skipped; none → `DeadProxyError`), so a category WWR
+adds is picked up on the next run. Together the feeds hold every live vacancy (≈2300; the
+homepage's "46k jobs posted" counts every job ever posted). `external_id` is the job slug from
+`<guid>` (`/remote-jobs/<slug>`; a job listed in two feeds is deduplicated by it), company and
+title come from `<title>` (`Company: Title`, split on the first colon). A 200 that is not RSS
+(block/captcha page) is a `DeadProxyError`; a real feed without `<item>` is an empty page.
+
 ## Adding a new scraper
 
 1. Create `app/concepts/apply_mate/scraper/my_site.rb` inheriting `ApplyMate::Scraper::Base`
 2. Add `'ApplyMate::Scraper::MySite'` to `Source::SCRAPERS` in `app/models/source.rb` (the admin source form select reads this constant)
 3. Create the `Source` row with `scraper: 'ApplyMate::Scraper::MySite'`
-4. Declare `proxy_site` (the ProxyMate site slug — required) and override as needed: `listing_url`, `fetches_description?` (`http_client_class` is `ImpersonateHttp` for everyone)
+4. Declare `proxy_site` (the ProxyMate site slug — required) and override as needed: `listing_url`, `fetches_description?`, `lists_pages?` + `list_pages` (`http_client_class` is `ImpersonateHttp` for everyone)
 
 See `.ai/docs/architecture.md`.
 

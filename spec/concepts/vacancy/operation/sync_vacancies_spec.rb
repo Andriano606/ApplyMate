@@ -199,6 +199,60 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
     end
   end
 
+  # Pages read from the site (lists_pages?): the category list first — retried on another
+  # proxy like any page — then each category feed once; an empty feed is just empty, it
+  # neither ends the listing nor gets retried.
+  describe 'We Work Remotely source' do
+    let!(:source_wwr) do
+      create(:source, name: 'We Work Remotely', base_url: 'https://weworkremotely.com/', scraper: 'ApplyMate::Scraper::WeWorkRemotely')
+    end
+    let(:operation)    { described_class.new(sources: [ source_wwr ]) }
+    let(:scraper)      { ApplyMate::Scraper::WeWorkRemotely }
+    let(:categories)   { %w[remote-design-jobs remote-product-jobs all-other-remote-jobs] }
+    let(:feeds)        { categories.map { |c| format(scraper::FEED_URL, c) } }
+    let(:empty_feed)   { '<?xml version="1.0"?><rss version="2.0"><channel><title>WWR</title></channel></rss>' }
+    let(:navigation)   { "<html><body><nav>#{categories.map { |c| %(<a href="/categories/#{c}">#{c}</a><a href="/categories/#{c}.rss">rss</a>) }.join}</nav></body></html>" }
+
+    before do
+      stub_const('Vacancy::Operation::SyncVacancies::LAST_PAGE_CONFIRMATIONS', 50)
+      stub_proxy_mate('we-work-remotely', [ proxy_mate_row(1), proxy_mate_row(2) ])
+      @requested = []
+      allow_any_instance_of(ApplyMate::Client::ImpersonateHttp).to receive(:get) do |_instance, url|
+        @requested << url
+        body =
+          case url
+          when scraper::CATEGORY_URL
+            # The first proxy gets a captcha instead of the category page.
+            @requested.count(url) == 1 ? '<html><body>Please verify you are human</body></html>' : navigation
+          when feeds[1] then file_fixture('we_work_remotely/feed.rss').read
+          else empty_feed
+          end
+        ApplyMate::Client::ImpersonateHttp::Response.new(body, {}, 200, url)
+      end
+    end
+
+    it 'reads the categories, retrying a blocked proxy, then every feed once past empty ones' do
+      events = capture_logged_events
+
+      expect { operation.call }.to change { source_wwr.vacancies.count }.by(3)
+      expect(@requested).to match_array([ scraper::CATEGORY_URL, scraper::CATEGORY_URL, *feeds ])
+      expect(source_wwr.vacancies.pluck(:description_html)).to all(be_present)
+      expect(events.find { |e| e['event'] == 'vacancy_sync_listing_finished' }).to include('result' => 'ok', 'pages' => 3, 'dead_proxies' => 1)
+    end
+
+    # Termination path of the category-list step: a world that stays broken exhausts the pool.
+    it 'stops with NoProxiesError and keeps the stored vacancies when no proxy can read the categories' do
+      allow_any_instance_of(ApplyMate::Client::ImpersonateHttp).to receive(:get)
+        .and_return(ApplyMate::Client::ImpersonateHttp::Response.new('<html>captcha</html>', {}, 200, scraper::CATEGORY_URL))
+      create(:vacancy, source: source_wwr)
+      events = capture_logged_events
+
+      expect { operation.call }.not_to(change { source_wwr.vacancies.count })
+      expect(events.find { |e| e['event'] == 'vacancy_sync_listing_finished' })
+        .to include('result' => 'failed', 'error_class' => described_class::NoProxiesError.name, 'pages' => 0)
+    end
+  end
+
   describe 'DOU source' do
     let!(:source_dou) { create(:source, name: 'Dou', base_url: 'https://jobs.dou.ua', scraper: 'ApplyMate::Scraper::Dou') }
     let(:dou_html_content) { file_fixture('dou/list/vacancies_page.html').read }

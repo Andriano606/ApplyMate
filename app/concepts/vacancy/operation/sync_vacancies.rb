@@ -542,10 +542,10 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     log_phase('vacancy_sync_listing_finished', source) do |summary, stats|
       count_before  = with_db { source.vacancies.count }
       external_ids  = Concurrent::Array.new
-      pages_queue   = (1..MAX_PAGES).to_a
+      stop          = [ false ]
+      pages_queue   = listing_pages(source, pool, stats, stop)
       last_page     = { counts: Hash.new(0), boundary: nil }
       scraped_pages = Set.new
-      stop          = [ false ]
       buffer        = VacancyBuffer.new(@db, source)
       barrier       = Async::Barrier.new
 
@@ -576,6 +576,42 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
       # is exact: total now = before + new − stale.
       total = with_db { source.vacancies.count }
       summary.merge!(new_vacancies: total - count_before + stale, stale_deleted: stale, vacancies_total: total)
+    end
+  end
+
+  # The pages Phase 1 walks: 1..MAX_PAGES for a paginated source, or the keys the scraper
+  # reads from the site (Scraper.lists_pages?) — one proxied request, retried on another proxy
+  # like any page. Stops when the pool is exhausted (stop[0], no pages → NoProxiesError).
+  def listing_pages(source, pool, stats, stop)
+    scraper_class = source.scraper.constantize
+    return (1..MAX_PAGES).to_a unless scraper_class.lists_pages?
+
+    loop do
+      proxy = pool.acquire
+      unless proxy
+        if pool.exhausted?
+          stop[0] = true
+          return []
+        end
+        sleep(0.2)
+        next
+      end
+
+      begin
+        stats.request!
+        pages = build_scraper(scraper_class, source, proxy).list_pages
+        pool.release(proxy)
+        return pages.uniq.first(MAX_PAGES)
+      rescue ApplyMate::Scraper::Base::DeadProxyError
+        stats.dead!
+        pool.drop(proxy)
+      rescue ApplyMate::Client::ImpersonateHttp::BinaryError
+        pool.release(proxy, ok: false)
+        raise # the host cannot run curl at all — retrying would only burn the pool
+      rescue StandardError => e
+        stats.error!(e)
+        pool.release(proxy, ok: false)
+      end
     end
   end
 
@@ -717,6 +753,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
 
   def scrape_pages(source, pages_queue, external_ids, last_page, scraped_pages, stop, buffer, pool, stats)
     scraper_class = source.scraper.constantize
+    listed_pages  = scraper_class.lists_pages?
 
     loop do
       begin
@@ -745,13 +782,17 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
 
         if listing&.any?
           scraped_pages << page
-          last_page[:counts].delete_if { |p, _| p <= scraped_pages.max }
+          last_page[:counts].delete_if { |p, _| p <= scraped_pages.max } unless listed_pages
           buffer.add(listing)
           external_ids.concat(listing.map(&:external_id))
           buffer.maybe_flush
         else
           stats.empty!
-          if scraped_pages.empty? || (scraped_pages.any? && page > scraped_pages.max)
+          if listed_pages
+            # Pages the site listed (Scraper.lists_pages?): an empty one is just empty — not
+            # the end of a listing, and not a false empty to retry.
+            scraped_pages << page
+          elsif scraped_pages.empty? || (scraped_pages.any? && page > scraped_pages.max)
             last_page[:counts][page] += 1
             count = last_page[:counts][page]
 

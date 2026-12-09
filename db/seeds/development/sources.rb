@@ -14,6 +14,13 @@ SOURCES = [
     scraper: 'ApplyMate::Scraper::Dou',
     logo_filename: 'dou-logo.png',
     logo_content_type: 'image/png'
+  },
+  {
+    name: 'We Work Remotely',
+    base_url: 'https://weworkremotely.com/',
+    scraper: 'ApplyMate::Scraper::WeWorkRemotely',
+    logo_filename: 'we-work-remotely-logo.png',
+    logo_content_type: 'image/png'
   }
 ].freeze
 

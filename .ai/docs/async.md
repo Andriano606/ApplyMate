@@ -91,7 +91,7 @@ This means scraper polite-delay sleeps automatically interleave across sources.
 ### Shared data structures
 
 ```ruby
-pages_queue  = (1..MAX_PAGES).to_a     # plain Array — safe, fibers don't truly interleave
+pages_queue  = listing_pages(source, pool, stats, stop)  # 1..MAX_PAGES or Scraper#list_pages keys; plain Array — safe, fibers don't truly interleave
 external_ids = Concurrent::Array.new   # written from N fibers concurrently
 ```
 

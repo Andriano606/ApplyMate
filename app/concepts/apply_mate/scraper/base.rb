@@ -55,6 +55,17 @@ class ApplyMate::Scraper::Base
     false
   end
 
+  # false (default): the listing is paginated — the sync calls fetch_listing(page: 1, 2, …)
+  # until it has confirmed the last page (LAST_PAGE_CONFIRMATIONS empty hits, up to
+  # SyncVacancies::MAX_PAGES).
+  # true: the source's pages are read from the site at the start of every run — the sync
+  # calls #list_pages once (one request) and then fetch_listing(page: key) once per key it
+  # returned (e.g. one category feed each). An empty page is then just empty: no
+  # end-of-listing confirmations, no retries.
+  def self.lists_pages?
+    false
+  end
+
   # Plain-text projection of a description's HTML. `description_html` is what the
   # vacancy page renders; this is what Elasticsearch indexes and what the card
   # preview truncates — so it must be derived here, in one
@@ -70,6 +81,12 @@ class ApplyMate::Scraper::Base
   end
 
   def fetch_description(url)
+    raise NotImplementedError
+  end
+
+  # Page keys for fetch_listing(page:), read from the site — only when lists_pages? is true.
+  # Raises DeadProxyError when the response gives no keys (blocked page).
+  def list_pages
     raise NotImplementedError
   end
 
