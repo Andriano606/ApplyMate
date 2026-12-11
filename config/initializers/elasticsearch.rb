@@ -9,7 +9,7 @@ Elasticsearch::Model.client = Elasticsearch::Client.new(
 # Mapping changes are cluster-state updates: on a healthy node they take
 # milliseconds, but a stuck master queues them until its own 30s timeout, which
 # is exactly how a deploy once failed. Hence: read first, write only when a field
-# is missing, and cap the write at MAPPING_UPDATE_TIMEOUT.
+# is missing or differs from the model, and cap the write at MAPPING_UPDATE_TIMEOUT.
 MAPPING_UPDATE_TIMEOUT = '5s'
 
 Rails.application.config.after_initialize do
@@ -17,16 +17,17 @@ Rails.application.config.after_initialize do
     es = model.__elasticsearch__
 
     if es.index_exists?
-      # Adds fields introduced after the index was created (new fields only — changing
-      # an existing field's type is rejected by Elasticsearch and needs a reindex).
-      present = es.client.indices.get_mapping(index: model.index_name).values.first
-                  .dig('mappings', 'properties')&.keys || []
-      missing = model.mappings.to_hash[:properties].keys.map(&:to_s) - present
+      # Puts fields introduced after the index was created, and changes to the updatable
+      # parameters of existing ones (e.g. a keyword subfield's ignore_above). Changing a
+      # field's type is rejected by Elasticsearch (logged below) and needs a reindex.
+      live    = es.client.indices.get_mapping(index: model.index_name).values.first
+                  .dig('mappings', 'properties') || {}
+      changed = model.mappings.to_hash[:properties].as_json.reject { |name, field| live[name] == field }.keys
 
-      if missing.any?
+      if changed.any?
         es.client.indices.put_mapping(index: model.index_name, body: model.mappings.to_hash,
                                       master_timeout: MAPPING_UPDATE_TIMEOUT, timeout: MAPPING_UPDATE_TIMEOUT)
-        Rails.logger.info "Elasticsearch mapping for #{model} gained: #{missing.join(', ')}"
+        Rails.logger.info "Elasticsearch mapping for #{model} gained or changed: #{changed.join(', ')}"
       end
     else
       es.create_index!

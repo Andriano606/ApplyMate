@@ -78,7 +78,8 @@ These keyword options of `Vacancy::Operation::Search` (`per_page`, `sort`, `must
 `source_ids`) are never read from request params — only trusted callers set them.
 
 `source_id` is an Elasticsearch field added after the index existed. On boot the ES initializer
-reads the index mapping and `put_mapping`s only when a field is missing, capped at 5s
+reads the index mapping and `put_mapping`s only when a field is missing or differs from the
+model's (e.g. `description.keyword`'s `ignore_above`, `Vacancy::DESCRIPTION_KEYWORD_MAX_CHARS`), capped at 5s
 (`MAPPING_UPDATE_TIMEOUT`) so a stuck Elasticsearch master can never hold the web container past
 kamal-proxy's 30s health check (a failure is logged at error level — until it succeeds the
 `sources` filter matches nothing), and every sync run re-imports each listed
