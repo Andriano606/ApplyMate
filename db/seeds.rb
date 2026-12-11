@@ -4,7 +4,6 @@ require 'benchmark'
 
 time = Benchmark.realtime do
   Oaken.loader.seed :users
-  Oaken.loader.seed :proxies
   Oaken.loader.seed :sources
   Oaken.loader.seed :vacancies
 end
