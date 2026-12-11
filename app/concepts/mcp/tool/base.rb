@@ -32,7 +32,7 @@ class Mcp::Tool::Base < MCP::Tool
     # total_entries is the real match count; total_pages / next_page stop at the
     # deepest page Elasticsearch can serve, so following next_page always ends.
     def pagination(collection)
-      total_pages = [ collection.total_pages, Vacancy::Operation::Search.last_reachable_page(collection.per_page) ].min
+      total_pages = Vacancy::Operation::Search.reachable_total_pages(collection)
       {
         page: collection.current_page,
         per_page: collection.per_page,

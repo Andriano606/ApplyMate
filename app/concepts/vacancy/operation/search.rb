@@ -23,6 +23,12 @@ class Vacancy::Operation::Search < ApplyMate::Operation::Base
     Vacancy::MAX_RESULT_WINDOW / per_page
   end
 
+  # The pages a pager may offer for a collection this operation returned: its total_pages,
+  # cut at last_reachable_page — the deeper ones cannot be served.
+  def self.reachable_total_pages(collection)
+    [ collection.total_pages, last_reachable_page(collection.per_page) ].min
+  end
+
   def perform!(params:, current_user:, per_page: WillPaginate.per_page, sort: 'newest',
                must_tags: nil, source_ids: nil, **)
     authorize! Vacancy.new, :index?

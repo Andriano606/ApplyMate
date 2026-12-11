@@ -7,4 +7,4 @@
     p.text-gray-500.dark:text-gray-400.text-center.py-12 = I18n.t('home.index.no_vacancy')
 
 - if paginate?
-  = helpers.will_paginate @vacancies, renderer: ApplyMate::Component::Table::PaginationRenderer
+  = helpers.will_paginate pager_pages, renderer: ApplyMate::Component::Table::PaginationRenderer
