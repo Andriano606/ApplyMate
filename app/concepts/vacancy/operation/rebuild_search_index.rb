@@ -12,9 +12,14 @@
 class Vacancy::Operation::RebuildSearchIndex < ApplyMate::Operation::Base
   include ApplyMate::Logging
 
-  TEMP_SUFFIX     = '_rebuild'
-  REINDEX_TIMEOUT = '30m'
+  TEMP_SUFFIX   = '_rebuild'
+  # A copy runs as a background Elasticsearch task (a blocking _reindex outlives the client's
+  # 60s read timeout) polled every POLL_INTERVAL seconds; one still running after COPY_DEADLINE
+  # stops the run (≈1 min per 100k vacancies on staging).
+  POLL_INTERVAL = 5
+  COPY_DEADLINE = 30.minutes
 
+  CopyFailedError    = Class.new(StandardError)
   CountMismatchError = Class.new(StandardError)
 
   def perform!(**)
@@ -43,9 +48,27 @@ class Vacancy::Operation::RebuildSearchIndex < ApplyMate::Operation::Base
   end
 
   def copy(from, to, expected)
-    @es.client.reindex(body: { source: { index: from }, dest: { index: to } },
-                       wait_for_completion: true, refresh: true, timeout: REINDEX_TIMEOUT)
+    task   = @es.client.reindex(body: { source: { index: from }, dest: { index: to } },
+                                wait_for_completion: false)['task']
+    status = finished(task)
+    errors = status['error'] || status.dig('response', 'failures').presence
+    raise CopyFailedError, "#{from} → #{to}: #{errors.to_json.first(500)}" if errors
+
+    @es.refresh_index!(index: to)
     copied = @es.client.count(index: to)['count']
     raise CountMismatchError, "#{from} → #{to}: #{copied} of #{expected} documents" unless copied == expected
+  end
+
+  def finished(task)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + COPY_DEADLINE
+
+    loop do
+      status = @es.client.tasks.get(task_id: task)
+      return status if status['completed']
+      raise CopyFailedError, "#{task} still running after #{COPY_DEADLINE.inspect}" if
+        Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep POLL_INTERVAL
+    end
   end
 end

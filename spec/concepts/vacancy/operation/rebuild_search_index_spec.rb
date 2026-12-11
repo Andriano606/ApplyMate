@@ -13,6 +13,7 @@ RSpec.describe Vacancy::Operation::RebuildSearchIndex, type: :operation do
 
   # An index as the old mapping built it: title with a keyword subfield nothing uses.
   before do
+    stub_const("#{described_class}::POLL_INTERVAL", 0.1)
     es.delete_index!(index:)
     client.indices.create(index:, body: { mappings: { properties: {
       title: { type: 'text', fields: { keyword: { type: 'keyword' } } }, description: { type: 'text' },
@@ -39,7 +40,8 @@ RSpec.describe Vacancy::Operation::RebuildSearchIndex, type: :operation do
     calls = 0
     allow(client).to receive(:reindex).and_wrap_original do |original, **args|
       calls += 1
-      original.call(**args) if calls == 1
+      args = args.deep_merge(body: { source: { query: { match_none: {} } } }) if calls > 1
+      original.call(**args)
     end
 
     expect { described_class.call }.to raise_error(described_class::CountMismatchError, /_rebuild → .*: 0 of 3 documents/)
