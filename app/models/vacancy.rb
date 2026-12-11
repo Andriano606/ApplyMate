@@ -9,25 +9,17 @@ class Vacancy < ApplicationRecord
   # Deepest hit (from + size) a search may page to; Vacancy::Operation::Search clamps the page to it.
   MAX_RESULT_WINDOW = 50_000
 
-  # Longest description (in characters) its keyword subfield keeps. A keyword term may not
-  # exceed Lucene's 32 766 bytes, and a description past it failed the whole document
-  # ("failed to parse field [description.keyword]") — so the vacancy never reached search.
-  # 32 766 / 4 bytes per UTF-8 character at worst; a longer one just skips the subfield.
-  DESCRIPTION_KEYWORD_MAX_CHARS = 8191
-
   index_name [ 'vacancies', Rails.env, ENV['ES_INDEX_NAMESPACE'].presence ].compact.join('_')
 
   settings index: { number_of_shards: 1, number_of_replicas: 0, max_result_window: MAX_RESULT_WINDOW } do
+    # Full-text fields only: nothing sorts, aggregates or matches exactly on them, so they carry
+    # no keyword subfield (one on description also failed every description past Lucene's
+    # 32 766-byte term limit). A mapping change that removes something needs
+    # `bin/rails elasticsearch:rebuild_vacancies` (Vacancy::Operation::RebuildSearchIndex).
     mappings dynamic: false do
-      indexes :title,        type: :text, analyzer: :standard do
-        indexes :keyword, type: :keyword
-      end
-      indexes :company_name, type: :text, analyzer: :standard do
-        indexes :keyword, type: :keyword
-      end
-      indexes :description,  type: :text, analyzer: :standard do
-        indexes :keyword, type: :keyword, ignore_above: DESCRIPTION_KEYWORD_MAX_CHARS
-      end
+      indexes :title,        type: :text, analyzer: :standard
+      indexes :company_name, type: :text, analyzer: :standard
+      indexes :description,  type: :text, analyzer: :standard
       indexes :vacancy_id, type: :integer
       # Added after the index existed: config/initializers/elasticsearch.rb puts it onto
       # existing indices, and each sync run re-imports every listed vacancy, which fills it.

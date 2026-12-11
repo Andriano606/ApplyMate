@@ -79,13 +79,20 @@ These keyword options of `Vacancy::Operation::Search` (`per_page`, `sort`, `must
 
 `source_id` is an Elasticsearch field added after the index existed. On boot the ES initializer
 reads the index mapping and `put_mapping`s only when a field is missing or differs from the
-model's (e.g. `description.keyword`'s `ignore_above`, `Vacancy::DESCRIPTION_KEYWORD_MAX_CHARS`), capped at 5s
+model's, capped at 5s
 (`MAPPING_UPDATE_TIMEOUT`) so a stuck Elasticsearch master can never hold the web container past
 kamal-proxy's 30s health check (a failure is logged at error level — until it succeeds the
 `sources` filter matches nothing), and every sync run re-imports each listed
 vacancy, so the field fills itself by the next daily sync. Until then `sources` returns only
 vacancies indexed since the deploy; to fill it at once, after deploying:
 `bin/kamal app exec -d staging "bin/rails runner 'Vacancy.import'"`.
+
+A changed field type or a removed field/subfield cannot be put in place (Elasticsearch rejects the
+first and ignores the second, so the initializer re-puts the mapping on every boot until fixed).
+`bin/rails elasticsearch:rebuild_vacancies` (`Vacancy::Operation::RebuildSearchIndex`) rebuilds the
+index server-side with `_reindex` — copy to `<index>_rebuild`, recreate the index from the model's
+mapping, copy back, compare document counts, delete the copy. Run it on one host while no sync runs:
+`bin/kamal app exec -d staging -r web --primary --reuse "bin/rails elasticsearch:rebuild_vacancies"`.
 
 Pagination: `total_entries` is the real match count, but Elasticsearch serves at most
 `Vacancy::MAX_RESULT_WINDOW` (50 000) hits deep, so `total_pages` / `next_page` stop at

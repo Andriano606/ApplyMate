@@ -9,8 +9,8 @@ RSpec.describe Vacancy, type: :model do
     Elasticsearch::Model.client.delete_by_query(index: described_class.index_name, body: { query: { match_all: {} } }, refresh: true)
   end
 
-  # A keyword term may not exceed 32 766 bytes: such a description used to fail the whole
-  # document, so the vacancy never reached search.
+  # Past 32 766 bytes a description once failed the whole document on its keyword subfield
+  # (Lucene's term limit), so the vacancy never reached search.
   it 'indexes a vacancy whose description is longer than a keyword term may be' do
     vacancy = create(:vacancy, source: create(:source), description: "Київ #{'опис вакансії ' * 3000}") # ≈ 76 000 bytes
 

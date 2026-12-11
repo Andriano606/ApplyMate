@@ -18,8 +18,9 @@ Rails.application.config.after_initialize do
 
     if es.index_exists?
       # Puts fields introduced after the index was created, and changes to the updatable
-      # parameters of existing ones (e.g. a keyword subfield's ignore_above). Changing a
-      # field's type is rejected by Elasticsearch (logged below) and needs a reindex.
+      # parameters of existing ones. Changing a field's type is rejected by Elasticsearch
+      # (logged below) and removing a field or subfield is a silent no-op — both need
+      # `bin/rails elasticsearch:rebuild_vacancies` (Vacancy::Operation::RebuildSearchIndex).
       live    = es.client.indices.get_mapping(index: model.index_name).values.first
                   .dig('mappings', 'properties') || {}
       changed = model.mappings.to_hash[:properties].as_json.reject { |name, field| live[name] == field }.keys
