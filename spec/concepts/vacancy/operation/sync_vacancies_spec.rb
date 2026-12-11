@@ -253,6 +253,57 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
     end
   end
 
+  # Robota.ua lists one key per branch search page (GraphQL facets); each search page carries the
+  # full descriptions, so there is no detail pass.
+  describe 'Robota.ua source' do
+    let!(:source_robota) { create(:source, name: 'Robota.ua', base_url: 'https://robota.ua/', scraper: 'ApplyMate::Scraper::RobotaUa') }
+    let(:operation)      { described_class.new(sources: [ source_robota ]) }
+    let(:items)          { JSON.parse(file_fixture('robota_ua/vacancies.json').read).dig('data', 'publishedVacancies', 'items') }
+    let(:facets) do
+      { data: { publishedVacanciesFacets: { branchesFacets: [ { count: 2, branch: { id: '25' } }, { count: 0, branch: { id: '46' } } ] } } }.to_json
+    end
+
+    before do
+      stub_proxy_mate('robota', [ proxy_mate_row(1) ])
+      @searched = []
+      allow_any_instance_of(ApplyMate::Client::ImpersonateHttp).to receive(:post) do |_instance, url, body:, **|
+        variables = JSON.parse(body)['variables']
+        answer =
+          if variables.key?('pagination')
+            @searched << [ variables.dig('filter', 'branchIds'), variables['pagination'] ]
+            page = variables.dig('pagination', 'page').zero? ? items : []
+            { data: { publishedVacancies: { totalCount: items.size, items: page } } }.to_json
+          else
+            facets
+          end
+        ApplyMate::Client::ImpersonateHttp::Response.new(answer, {}, 200, url)
+      end
+    end
+
+    it "walks the branch's pages once and stores the vacancies with their descriptions, without a detail pass" do
+      expect_any_instance_of(ApplyMate::Scraper::RobotaUa).not_to receive(:fetch_description)
+      events = capture_logged_events
+
+      expect { operation.call }.to change { source_robota.vacancies.count }.by(2)
+      expect(@searched).to eq([ [ [ '25' ], { 'page' => 0, 'count' => 100 } ] ])
+      expect(source_robota.vacancies.pluck(:description_html)).to all(be_present)
+      expect(events.find { |e| e['event'] == 'vacancy_sync_listing_finished' }).to include('result' => 'ok', 'pages' => 1, 'vacancies' => 2)
+      expect(events.map { |e| e['event'] }).not_to include('vacancy_sync_descriptions_finished')
+    end
+
+    # A cut page list would leave branches unread and delete their vacancies as stale.
+    it 'fails the source without deleting anything when the site lists more pages than MAX_LISTED_PAGES' do
+      stub_const('Vacancy::Operation::SyncVacancies::MAX_LISTED_PAGES', 0)
+      create(:vacancy, source: source_robota)
+      events = capture_logged_events
+
+      expect { operation.call }.not_to(change { source_robota.vacancies.count })
+      expect(@searched).to be_empty
+      expect(events.find { |e| e['event'] == 'vacancy_sync_listing_finished' })
+        .to include('result' => 'failed', 'error_class' => described_class::TooManyPagesError.name)
+    end
+  end
+
   describe 'DOU source' do
     let!(:source_dou) { create(:source, name: 'Dou', base_url: 'https://jobs.dou.ua', scraper: 'ApplyMate::Scraper::Dou') }
     let(:dou_html_content) { file_fixture('dou/list/vacancies_page.html').read }

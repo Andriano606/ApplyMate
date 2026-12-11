@@ -21,6 +21,13 @@ SOURCES = [
     scraper: 'ApplyMate::Scraper::WeWorkRemotely',
     logo_filename: 'we-work-remotely-logo.png',
     logo_content_type: 'image/png'
+  },
+  {
+    name: 'Robota.ua',
+    base_url: 'https://robota.ua/',
+    scraper: 'ApplyMate::Scraper::RobotaUa',
+    logo_filename: 'robota-ua-logo.png',
+    logo_content_type: 'image/png'
   }
 ].freeze
 

@@ -160,8 +160,10 @@ end
 `LAST_PAGE_CONFIRMATIONS` times. `true` means the pages are read from the site at the start of
 every run: `SyncVacancies#listing_pages` calls the scraper's `list_pages` once (one proxied
 request; `DeadProxyError` → drop the proxy, retry on another; pool exhausted → `stop[0]` →
-`NoProxiesError`, nothing deleted), queues the keys it returned (`.uniq.first(MAX_PAGES)`), and
-calls `fetch_listing(page: key)` once per key. An empty page is then just empty — it is marked
+`NoProxiesError`, nothing deleted), queues the keys it returned (`.uniq`), and
+calls `fetch_listing(page: key)` once per key. More than `MAX_LISTED_PAGES` (3000) keys fail the
+source with `TooManyPagesError` before any page is read — the list is never cut, because the
+vacancies of unread pages would be deleted as stale. An empty page is then just empty — it is marked
 done, it does not end the listing and is not retried.
 
 **We Work Remotely** (`ApplyMate::Scraper::WeWorkRemotely`, ProxyMate site `we-work-remotely`)
@@ -175,6 +177,27 @@ homepage's "46k jobs posted" counts every job ever posted). `external_id` is the
 `<guid>` (`/remote-jobs/<slug>`; a job listed in two feeds is deduplicated by it), company and
 title come from `<title>` (`Company: Title`, split on the first colon). A 200 that is not RSS
 (block/captcha page) is a `DeadProxyError`; a real feed without `<item>` is an empty page.
+
+**Robota.ua** (`ApplyMate::Scraper::RobotaUa`, ProxyMate site `robota`) is the other one. It
+reads the GraphQL API the site itself uses (`GRAPHQL_URL`, `dracula.robota.ua/graphql`; Cloudflare,
+passed by curl-impersonate; every request is a `POST` of `{query, variables}`). Its search
+(`publishedVacancies`, `SEARCH_QUERY`, sorted `BY_DATE`) answers at most `PER_PAGE` (100) vacancies
+a page, **each with its full description** (`fullDescription`) — so `fetches_description?` is
+`false`, there is no detail pass — and fails from offset **80 000** on, while the board holds
+≈100 000. So the search is walked branch by branch (industry — `branchIds`; every vacancy has
+exactly one, ~40 in all, the largest ≈19 000): `list_pages` sends `FACETS_QUERY`
+(`publishedVacanciesFacets.branchesFacets` — live per-branch counts, summing exactly to the total)
+and returns one `"<branch id>:<page>"` key per search page of every branch with vacancies — the
+count plus `COUNT_SPARE_SHARE` (5 %) and `COUNT_SPARE_MIN` (5), capped at `MAX_BRANCH_PAGES`
+(800) — ≈1030 keys a run; spare pages come back empty. Branches, not cities or regions: the
+`cityId` / `regionId` filters add the ~14 000 vacancies "published in every city" to each city and
+region, branches split the board without overlap. `FILTER` is the site's own filter with every
+switch off (military vacancies included). The description markup loses the empty `<head>` it opens
+with and is led by salary / salary comment / city / address as one line; an anonymous employer
+(`company: null`) is linked as `company0`. An answer that is not JSON or has no `data` (block page,
+GraphQL error) is a `DeadProxyError`, and so is an empty search page whose own `totalCount` says
+the branch has vacancies at that offset (a throttled proxy — taken as empty, its vacancies would be
+deleted as stale); past `totalCount` a page is just empty.
 
 ## Adding a new scraper
 

@@ -1,6 +1,6 @@
 # Vacancy Bank Architecture
 
-ApplyMate is a vacancy bank: it keeps the list of live vacancies from several job boards (DOU, Djinni, We Work Remotely) up to date through free proxies it takes from the separate **ProxyMate** service (which collects them, checks each one on each job site and obtains Cloudflare tokens), and lets users search and filter them (Elasticsearch).
+ApplyMate is a vacancy bank: it keeps the list of live vacancies from several job boards (DOU, Djinni, We Work Remotely, Robota.ua) up to date through free proxies it takes from the separate **ProxyMate** service (which collects them, checks each one on each job site and obtains Cloudflare tokens), and lets users search and filter them (Elasticsearch).
 
 ## Module Boundaries
 
@@ -44,7 +44,7 @@ Transport failures, `429/502/503/504`, Cloudflare block/challenge pages and bloc
 
 ## Adding a new job board
 
-1. Create `app/concepts/apply_mate/scraper/my_site.rb` inheriting `ApplyMate::Scraper::Base`: constructor `(source, client)`, `fetch_listing(page:)`; override `proxy_site` (required — the slug of the site in ProxyMate's `GET /api/v1/sites`; ask for the site to be added there first), `listing_url`, `http_client_class`, (`lists_pages?` + `list_pages`) when the pages are read from the site at run start — e.g. We Work Remotely's category feeds, and (`fetches_description?` + `fetch_description(url)`) only if needed.
+1. Create `app/concepts/apply_mate/scraper/my_site.rb` inheriting `ApplyMate::Scraper::Base`: constructor `(source, client)`, `fetch_listing(page:)`; override `proxy_site` (required — the slug of the site in ProxyMate's `GET /api/v1/sites`; ask for the site to be added there first), `listing_url`, `http_client_class`, (`lists_pages?` + `list_pages`) when the pages are read from the site at run start — e.g. We Work Remotely's category feeds or Robota.ua's per-branch search pages, and (`fetches_description?` + `fetch_description(url)`) only if needed.
 2. Add `'ApplyMate::Scraper::MySite'` to `Source::SCRAPERS` in `app/models/source.rb` (it validates inclusion and feeds the admin source form select).
 3. Create the `Source` row (admin UI: name, `base_url`, logo, scraper). Seeds for development live in `db/seeds/development/`.
 4. Add a spec for the scraper (see `.ai/docs/rspec.md`) — `SyncVacancies` picks the new source up through `Source.all`.

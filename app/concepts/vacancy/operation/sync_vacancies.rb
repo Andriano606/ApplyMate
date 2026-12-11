@@ -7,7 +7,8 @@ require 'async/semaphore'
 class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   include ApplyMate::Logging
 
-  NoProxiesError = Class.new(StandardError)
+  NoProxiesError    = Class.new(StandardError)
+  TooManyPagesError = Class.new(StandardError)
 
   # 32 fibers per phase and source: two sources at once fill ImpersonateHttp::MAX_PROCESSES
   # (64 curl subprocesses on the Pi) exactly. More would only queue for a curl slot — and
@@ -16,6 +17,9 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   WORKERS_PER_SOURCE      = 32
   DESCRIPTION_WORKERS     = 32
   MAX_PAGES               = 2000
+  # Bound on the page keys a Scraper.lists_pages? source may list in one run. Robota.ua lists
+  # one key per branch search page: ≈1030 for ≈100 000 vacancies.
+  MAX_LISTED_PAGES        = 3000
   LAST_PAGE_CONFIRMATIONS = 50
   MAX_VACANCY_RETRIES     = 20
   VACANCY_FETCH_BATCH     = 1000
@@ -582,10 +586,21 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   # The pages Phase 1 walks: 1..MAX_PAGES for a paginated source, or the keys the scraper
   # reads from the site (Scraper.lists_pages?) — one proxied request, retried on another proxy
   # like any page. Stops when the pool is exhausted (stop[0], no pages → NoProxiesError).
+  # More than MAX_LISTED_PAGES keys fail the source instead of being cut: a cut list would
+  # leave whole pages unread, and their vacancies would be deleted as stale.
   def listing_pages(source, pool, stats, stop)
     scraper_class = source.scraper.constantize
     return (1..MAX_PAGES).to_a unless scraper_class.lists_pages?
 
+    pages = read_listed_pages(scraper_class, source, pool, stats, stop)
+    if pages.size > MAX_LISTED_PAGES
+      raise TooManyPagesError, "#{source.name} lists #{pages.size} pages, more than MAX_LISTED_PAGES (#{MAX_LISTED_PAGES})"
+    end
+
+    pages
+  end
+
+  def read_listed_pages(scraper_class, source, pool, stats, stop)
     loop do
       proxy = pool.acquire
       unless proxy
@@ -601,7 +616,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
         stats.request!
         pages = build_scraper(scraper_class, source, proxy).list_pages
         pool.release(proxy)
-        return pages.uniq.first(MAX_PAGES)
+        return pages.uniq
       rescue ApplyMate::Scraper::Base::DeadProxyError
         stats.dead!
         pool.drop(proxy)
