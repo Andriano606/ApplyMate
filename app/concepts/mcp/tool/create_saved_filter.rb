@@ -2,7 +2,7 @@
 
 class Mcp::Tool::CreateSavedFilter < Mcp::Tool::Base
   NAME_MAX_LENGTH = 100
-  TAGS_MAX = 50
+  TAGS_MAX = 300
 
   # How the stored state is searched — shared with update_saved_filter.
   SYNTAX = <<~TEXT

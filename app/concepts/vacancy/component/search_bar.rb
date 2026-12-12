@@ -27,13 +27,17 @@ class Vacancy::Component::SearchBar < ApplyMate::Component::Base
     tags_field = "#{name_prefix}_tags"
     new_tag_field = "new_#{name_prefix}_tag"
 
-    content_tag(:div) do
+    content_tag(:div, class: 'group/tags', data: { controller: 'collapsible-tags' }) do
       # 1. Основний контейнер
-      # Pills wrap onto new lines and the bar grows: a long filter stays fully visible, without a
-      # horizontal scrollbar that eats the bar's height and pushes the pills up
+      # Pills wrap onto new lines instead of a horizontal scrollbar that eats the bar's height; a long
+      # filter shows only its first row and the toggle below the bar expands it
       concat(content_tag(:div, class: 'flex flex-wrap items-center gap-2 px-2 py-2 min-h-14 rounded-xl border-0 ring-1 ring-inset ring-gray-300 dark:ring-gray-700 bg-white dark:bg-gray-800 shadow-sm transition-all') do
-        # Рендеримо згруповані теги (метод, який ми створили раніше)
-        concat render_grouped_tags(f, tags, ops, name_prefix)
+        # Згруповані теги — в окремому блоці, який collapsible-tags обрізає по висоті
+        if tags.present?
+          concat content_tag(:div, render_grouped_tags(f, tags, ops, name_prefix),
+                             class: 'flex flex-wrap items-center gap-2 max-w-full',
+                             data: { 'collapsible-tags-target': 'content' })
+        end
 
         # The input and its Add button wrap as one unit, so the button never lands alone on a line
         concat(content_tag(:div, class: 'flex flex-1 items-center gap-2 min-w-[260px]') do
@@ -54,6 +58,8 @@ class Vacancy::Component::SearchBar < ApplyMate::Component::Base
         end)
       end)
 
+      concat render_tags_toggle(tags.size) if tags.present?
+
       # 2. Приховані поля для передачі масиву тегів у параметри
       tags&.each do |tag|
         concat f.input tags_field.to_sym, as: :hidden,
@@ -65,7 +71,21 @@ class Vacancy::Component::SearchBar < ApplyMate::Component::Base
 
   # Groups wrap inside too (a long OR group would not fit a phone's width); rounded-2xl reads as
   # a pill on one line and stays a rounded box when the group spans several
-  AND_GROUP_CLASSES = 'inline-flex flex-wrap items-center gap-2 p-1 max-w-full bg-gray-50 dark:bg-gray-800 ' \
+  # Shown by the collapsible-tags controller only while the tags take more than one row.
+  def render_tags_toggle(count)
+    content_tag(:button, type: 'button',
+                         class: 'hidden group-data-[overflowing]/tags:inline-flex mt-1 px-1 text-xs font-medium ' \
+                                'text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 ' \
+                                'cursor-pointer transition-colors',
+                         data: { action: 'collapsible-tags#toggle', 'test-id': 'search-tags-toggle' }) do
+      concat content_tag(:span, I18n.t('vacancy.search.show_all_tags', total: count),
+                         class: 'group-data-[expanded]/tags:hidden')
+      concat content_tag(:span, I18n.t('vacancy.search.collapse_tags'),
+                         class: 'hidden group-data-[expanded]/tags:inline')
+    end
+  end
+
+  AND_GROUP_CLASSES ='inline-flex flex-wrap items-center gap-2 p-1 max-w-full bg-gray-50 dark:bg-gray-800 ' \
     'border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm'
   OR_GROUP_CLASSES = 'inline-flex flex-wrap items-center gap-1 p-1 max-w-full bg-indigo-50/50 dark:bg-indigo-900/20 ' \
     'border border-indigo-200 dark:border-indigo-800 rounded-2xl shadow-sm'
@@ -125,7 +145,7 @@ class Vacancy::Component::SearchBar < ApplyMate::Component::Base
       end
     end
 
-    units.size > 1 ? content_tag(:div, html, class: AND_GROUP_CLASSES) : html
+    units.size > 1 ? content_tag(:div, html, class: AND_GROUP_CLASSES, data: { 'tags-group': true }) : html
   end
 
   def render_or_unit(f, unit, tags, ops_field, delete_field)
@@ -144,7 +164,7 @@ class Vacancy::Component::SearchBar < ApplyMate::Component::Base
       concat content_tag(:span, ')', class: PAREN_CLASSES)
     end
 
-    content_tag(:div, html, class: OR_GROUP_CLASSES)
+    content_tag(:div, html, class: OR_GROUP_CLASSES, data: { 'tags-group': true })
   end
 
   def render_op_toggle(ops_field, index)

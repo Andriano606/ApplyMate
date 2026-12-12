@@ -429,6 +429,7 @@ en:
       add: Add
       and: AND
       clear_filter: Clear filter
+      collapse_tags: Collapse
       exclude_label: What to avoid? (e.g. Junior)
       grouped_or: "(OR)"
       include_label: What are you looking for? (e.g. embedded and stm32 and (remote
@@ -439,6 +440,7 @@ en:
         many: Found %{count} vacancies
         one: Found %{count} vacancy
         other: Found %{count} vacancies
+      show_all_tags: Show all (%{total})
     show:
       actions: Vacancy actions
       added_on: Added %{date}

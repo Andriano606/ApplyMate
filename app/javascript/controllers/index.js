@@ -13,6 +13,9 @@ application.register('chat-input', ChatInputController);
 import ChatPanelController from './chat_panel_controller';
 application.register('chat-panel', ChatPanelController);
 
+import CollapsibleTagsController from './collapsible_tags_controller';
+application.register('collapsible-tags', CollapsibleTagsController);
+
 import DetailsController from './details_controller';
 application.register('details', DetailsController);
 

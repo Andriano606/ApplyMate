@@ -431,6 +431,7 @@ uk:
       add: Додати
       and: і
       clear_filter: Очистити фільтр
+      collapse_tags: Згорнути
       exclude_label: Чого уникати? (напр. Junior)
       grouped_or: "(або)"
       include_label: Що шукаємо? (напр. embedded і stm32 і (remote або віддалено))
@@ -440,6 +441,7 @@ uk:
         many: Знайдено %{count} вакансій
         one: Знайдено %{count} вакансію
         other: Знайдено %{count} вакансій
+      show_all_tags: Показати всі (%{total})
     show:
       actions: Дії з вакансією
       added_on: Додано %{date}
