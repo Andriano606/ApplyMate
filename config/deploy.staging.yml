@@ -49,7 +49,10 @@ servers:
       clear:
         SQ_QUEUES: "*"
         SQ_POLLING_INTERVAL: "1"
-        SQ_PROCESSES: "4"
+        # One process is enough: the only real job, Vacancy::Job::SyncVacancies, runs one at a
+        # time (limits_concurrency to: 1); the second thread takes the hourly queue cleanup and
+        # ActiveStorage analysis. Every extra process is another ~200–300 MB on the Pi.
+        SQ_PROCESSES: "1"
         SQ_THREADS: "2"
 
 

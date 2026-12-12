@@ -24,7 +24,6 @@ env:
   clear:
     WEB_CONCURRENCY: 3
     RAILS_MAX_THREADS: 3
-    JOB_CONCURRENCY: 2
 
 # Aliases are triggered with "bin/kamal <alias>".
 aliases:
