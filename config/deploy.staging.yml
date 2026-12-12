@@ -6,13 +6,9 @@ service: apply_mate_staging
 
 image: andriano606/apply_mate
 
-# Multi-arch build: dev machine (amd64) builds locally, RPi (arm64) builds remotely.
-# Requires DOCKER_HOST=unix:///home/andrii/.docker/desktop/docker.sock in the shell
-# (Docker Desktop uses a non-standard socket path on Linux).
+# Staging runs only on the RPi 5 (arm64), so only an arm64 image is built — natively on the Pi.
 builder:
-  arch:
-    - amd64
-    - arm64
+  arch: arm64
   remote: ssh://andrii@192.168.50.155
 
 proxy:
