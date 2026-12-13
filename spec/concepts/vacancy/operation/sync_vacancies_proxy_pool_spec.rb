@@ -145,15 +145,15 @@ RSpec.describe Vacancy::Operation::SyncVacancies::ProxyPool do
 
     it 'hands the proxies out least recently used first, each USE_INTERVAL after its last use' do
       stub_const("#{described_class}::MAX_USES", 1)
-      take(old, dead: true, wait: 10)    # last use at t = 1000
-      take(middle, wait: 10)             # t = 1010
-      take(recent, dead: true, wait: 10) # t = 1020; now t = 1030
+      take(old, dead: true, wait: 5)    # last use at t = 1000
+      take(middle, wait: 5)             # t = 1005
+      take(recent, dead: true, wait: 5) # t = 1010; now t = 1015
 
       expect(pool.acquire).to be_nil # round 2 has started, but no proxy has rested USE_INTERVAL yet
       clock[0] = 1_000.0 + described_class::USE_INTERVAL
       expect(pool.acquire).to eq(old)
       expect(pool.acquire).to be_nil
-      clock[0] += 20
+      clock[0] += 10
       expect([ pool.acquire, pool.acquire ]).to eq([ middle, recent ])
     end
 

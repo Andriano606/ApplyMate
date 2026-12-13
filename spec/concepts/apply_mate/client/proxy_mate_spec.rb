@@ -47,7 +47,7 @@ RSpec.describe ApplyMate::Client::ProxyMate do
       expect(a_request(:post, proxy_mate_batch_url('dou')).with(
         headers: { 'Authorization' => "Bearer #{ProxyMateSupport::API_KEY}", 'Content-Type' => 'application/json' },
         body: { limit: 1000, order: 'stable', protocols: %w[http socks4 socks5h], cloudflare: 'any', session_id: 'applymate-1-2',
-                fields: 'minimal', impersonate_targets: %w[chrome146 firefox147] }.to_json
+                fields: 'minimal', succeeded_within: 21_600, impersonate_targets: %w[chrome146 firefox147] }.to_json
       )).to have_been_made.once
     end
 

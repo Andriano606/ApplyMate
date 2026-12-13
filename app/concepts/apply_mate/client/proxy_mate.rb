@@ -57,6 +57,10 @@ class ApplyMate::Client::ProxyMate
   REQUEST_TIMEOUT = 15
   MAX_LIMIT       = 1_000 # ProxyApi::Params::MAX_LIMIT on the ProxyMate side
   FIELDS          = 'minimal' # only what a scraper needs per proxy (ProxyApi::Serializer.batch_proxy_minimal)
+  # Also proxies that opened the site within 6 h but failed ProxyMate's latest check on the proxy
+  # side (public proxies flicker; a dead one costs one quick failed request, a missing one a whole
+  # pool slot). ProxyMate puts the ones working now first.
+  SUCCEEDED_WITHIN = 6 * 3600
 
   # `url:` / `api_key:` override the configured value (nil = use the configured one).
   def initialize(url: nil, api_key: nil)
@@ -70,7 +74,8 @@ class ApplyMate::Client::ProxyMate
   # `impersonate_targets` (optional) — only proxies whose Cloudflare token, if they need one,
   # is bound to one of these curl-impersonate targets. Returns a Batch.
   def proxies(site:, limit:, order:, protocols:, cloudflare:, session_id:, impersonate_targets: nil)
-    payload = { limit: limit, order: order, protocols: protocols, cloudflare: cloudflare, session_id: session_id, fields: FIELDS }
+    payload = { limit: limit, order: order, protocols: protocols, cloudflare: cloudflare, session_id: session_id, fields: FIELDS,
+                succeeded_within: SUCCEEDED_WITHIN }
     payload[:impersonate_targets] = impersonate_targets if impersonate_targets.present?
     body = request_json(:post, "#{site_path(site)}/proxies/batch", payload)
     Batch.new(proxies: Array(body.fetch('proxies')).map { |row| parse_proxy(row) },

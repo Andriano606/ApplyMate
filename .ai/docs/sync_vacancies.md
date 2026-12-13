@@ -20,14 +20,14 @@
 | `DB_CONCURRENCY` | 5 | Макс. одночасних DB-операцій (== фізичних конектів) у `DbGateway` |
 | `MAX_VACANCY_RETRIES` | 20 | Скільки порожніх відповідей опису до відмови від вакансії (Phase 2) |
 | `HTTP_REQUEST_TIMEOUT` | 25 | Загальний таймаут запиту (curl `--max-time`), з'єднання з проксі входить у нього |
-| `HTTP_CONNECT_TIMEOUT` | 10 | Таймаут з'єднання з проксі (curl `--connect-timeout`; 3 с вбивав повільні, але живі проксі). Входить у `HTTP_REQUEST_TIMEOUT` (curl `--max-time`) |
+| `HTTP_CONNECT_TIMEOUT` | 5 | Таймаут з'єднання з проксі (curl `--connect-timeout`; як у перевірці ProxyMate — успішна сторінка там у середньому ~4 с цілком; 3 с вбивав повільні, але живі проксі, 10 с тримав мертвий проксі в слоті curl). Входить у `HTTP_REQUEST_TIMEOUT` (curl `--max-time`) |
 
 `ProxyPool` (вкладений клас):
 
 | Константа | Значення | Роль |
 |-----------|----------|------|
 | `MAX_USES` | 10 | Скільки запитів (невдалі теж) один проксі робить на сайт за **раунд**; далі — «на пенсії» до наступного раунду |
-| `USE_INTERVAL` | 60 | Мінімум секунд між двома використаннями одного проксі на сайті (від кінця попереднього) |
+| `USE_INTERVAL` | 30 | Мінімум секунд між двома використаннями одного проксі на сайті (від кінця попереднього) |
 | `MIN_READY` | 10 | Скільки проксі мають бути готові **зараз**, інакше `acquire` запускає refill |
 | `SEED_BATCH` | 1000 (`ProxyMate::MAX_LIMIT`) | Скільки проксі просимо в ProxyMate на старті |
 | `REFILL_BATCH` | 300 | Скільки проксі просимо за один refill |
@@ -59,9 +59,10 @@ impersonate_targets: (лише якщо supports_cloudflare_clearance?) див. 
 session_id:          "applymate-#{session_id}-#{source.id}"      # ProxyApi::Session::ID_FORMAT /\A[\w.:-]{1,100}\z/
 order:               'stable'
 fields:              'minimal'                                    # додає сам клієнт
+succeeded_within:    21600                                        # додає сам клієнт (SUCCEEDED_WITHIN)
 ```
 
-(`client_class = scraper_class.http_client_class` — для всіх джерел `ImpersonateHttp`.) Завжди `POST /api/v1/sites/:slug/proxies/batch`. **Сесія** (`proxy_session`, одна на запуск і джерело): у межах сесії ProxyMate ніколи не дає той самий проксі вдруге — повтори дає лише сам пул, у наступному раунді. Відповідь — `Batch(proxies, available, remaining)`; `remaining` = скільки ще дозволяють фільтри й сесія після цієї пачки.
+(`client_class = scraper_class.http_client_class` — для всіх джерел `ImpersonateHttp`.) Завжди `POST /api/v1/sites/:slug/proxies/batch`. **Сесія** (`proxy_session`, одна на запуск і джерело): у межах сесії ProxyMate ніколи не дає той самий проксі вдруге — повтори дає лише сам пул, у наступному раунді. Відповідь — `Batch(proxies, available, remaining)`; `remaining` = скільки ще дозволяють фільтри й сесія після цієї пачки. `succeeded_within` (6 год): крім проксі, що працюють за останньою перевіркою ProxyMate, — ще й ті, що відкривали сайт за 6 год, але останню перевірку провалили з боку проксі (тайм-аут, відмова; не блок і не Cloudflare). ProxyMate віддає робочі першими, далі — з найменшою кількістю невдач підряд. Публічні проксі «мигають»: мертвий коштує один швидкий невдалий запит, а відсутній у пулі — цілий слот.
 
 Записи пулу — `ApplyMate::Client::ProxyMate::Proxy` (`Data`: `id`, `url`, `protocol`, `clearance`), де `clearance` — `Clearance(cookie, user_agent, impersonate)` або `nil`. Воркер передає `clearance` у клієнт (`build_scraper`): `ImpersonateHttp` тоді бере `--impersonate` цього токена, його `User-Agent` і дописує cookie.
 
@@ -80,7 +81,7 @@ fields:              'minimal'                                    # додає �
 - Dou: один `acquire` лістингу — два HTTP-запити (GET CSRF + POST xhr) на тому ж проксі; рахується як одне використання.
 - `exhausted?` — `@drained && @by_id.empty?` → воркер виставляє `stop[0]`.
 
-Пропускна здатність: кожен проксі — щонайбільше один запит на хвилину на сайт і `MAX_USES` за раунд. Стабільний розмір пулу ≈ (запитів/с) × `USE_INTERVAL`.
+Пропускна здатність: кожен проксі — щонайбільше два запити на хвилину на сайт і `MAX_USES` за раунд. Стабільний розмір пулу ≈ (запитів/с) × `USE_INTERVAL`.
 
 ### Refill, раунди і завершення
 

@@ -121,6 +121,7 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
         body: {
           limit: 1000, order: 'stable', protocols: ApplyMate::Client::ImpersonateHttp.supported_proxy_protocols,
           cloudflare: 'any', session_id: "applymate-#{session}-#{source_djinni.id}", fields: 'minimal',
+          succeeded_within: ApplyMate::Client::ProxyMate::SUCCEEDED_WITHIN,
           impersonate_targets: ProxyMateSupport::CURL_TARGETS
         }.to_json
       )).to have_been_made.once

@@ -12,7 +12,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
 
   # 32 fibers per phase and source: two sources at once fill ImpersonateHttp::MAX_PROCESSES
   # (64 curl subprocesses on the Pi) exactly. More would only queue for a curl slot — and
-  # with MAX_USES / USE_INTERVAL a proxy serves one request a minute, so the pool, not the
+  # with MAX_USES / USE_INTERVAL a proxy serves two requests a minute, so the pool, not the
   # fiber count, sets the pace.
   WORKERS_PER_SOURCE      = 32
   DESCRIPTION_WORKERS     = 32
@@ -35,7 +35,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   DB_CONCURRENCY          = 5     # max concurrent DB ops (== physical connections) in the run
 
   HTTP_REQUEST_TIMEOUT    = 25    # whole request (curl --max-time), HTTP_CONNECT_TIMEOUT included
-  HTTP_CONNECT_TIMEOUT    = 10
+  HTTP_CONNECT_TIMEOUT    = 5     # ProxyMate's own check: 5 s; a working proxy's page takes ~4 s in all
 
   class DbGateway
     def initialize
@@ -129,7 +129,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     Entry = Struct.new(:proxy, :available_at, :in_use)
 
     MAX_USES            = 10   # requests per proxy per site in one round
-    USE_INTERVAL        = 60   # min seconds between two uses of one proxy on the site
+    USE_INTERVAL        = 30   # min seconds between two uses of one proxy on the site
     MIN_READY           = 10   # refill when fewer proxies than this are ready to use now
     SEED_BATCH          = ApplyMate::Client::ProxyMate::MAX_LIMIT # first request: as many as ProxyMate gives
     REFILL_BATCH        = 300  # proxies asked for per refill
