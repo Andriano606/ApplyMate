@@ -16,14 +16,17 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   # fiber count, sets the pace.
   WORKERS_PER_SOURCE      = 32
   DESCRIPTION_WORKERS     = 32
-  MAX_PAGES               = 2000
-  # Bound on the page keys a Scraper.lists_pages? source may list in one run. Robota.ua lists
-  # one key per branch search page: ≈1030 for ≈100 000 vacancies.
-  MAX_LISTED_PAGES        = 3000
   LAST_PAGE_CONFIRMATIONS = 50
+  # A discovers_pages? source keeps its stale vacancies when this run collected fewer than
+  # (1 − MAX_LISTING_SHORTFALL) of the vacancies its previous run collected (see #deletion_skip_reason).
+  MAX_LISTING_SHORTFALL   = 0.2
   MAX_VACANCY_RETRIES     = 20
   VACANCY_FETCH_BATCH     = 1000
   VACANCY_BUFFER_LIMIT    = 1000
+  # Fetched descriptions are written every DESCRIPTION_FLUSH_SIZE, not once per
+  # VACANCY_FETCH_BATCH: a slow source can take hours per batch, and a
+  # stopped or killed run must not lose them — the next run's cursor skips what is written.
+  DESCRIPTION_FLUSH_SIZE  = 50
 
   BULK_UPDATE_DESCRIPTIONS_SQL = <<~SQL.squish
     UPDATE vacancies AS v
@@ -118,7 +121,8 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   # successful uses (`release(proxy)` with ok: true — the request ended without DeadProxyError
   # or an unexpected error; an empty answer counts). MAX_EMPTY_ROUNDS rounds in a row without
   # one, or a seed that brought no proxy at all → @drained → exhausted? → the workers stop and
-  # the phase raises NoProxiesError. A run's successes are finite (each one scrapes a page,
+  # the phase raises NoProxiesError. A run's successes are finite (each one scrapes a page —
+  # a discovered key at most once, Scraper.max_pages keys at most —,
   # confirms an end of the listing — at most LAST_PAGE_CONFIRMATIONS per page — or fetches /
   # gives up on a description — at most MAX_VACANCY_RETRIES each; a false empty page the worker
   # only requeues is not a success), so after the last one at most MAX_EMPTY_ROUNDS rounds run.
@@ -338,20 +342,120 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     end
   end
 
-  class VacancyBuffer
-    def initialize(db, source)
+  # The page queue of a discovers_pages? source (Scraper::Base::Listing#pages), shared by its
+  # listing workers. Fibers are single-threaded, so plain collections suffice.
+  #
+  # - Each key is queued at most once per run (@seen), and at most `limit` keys in all
+  #   (Scraper.max_pages); keys past it are dropped and the run is `capped?`.
+  # - `held` counts keys a worker has taken and not yet finished or put back: while it is
+  #   positive, a worker that finds the queue empty waits (`in_flight?`) instead of exiting —
+  #   that request may still add keys. Workers exit when the queue is empty AND nothing is held.
+  # - A key that fails MAX_ATTEMPTS times (DeadProxyError or an unexpected error) is given up
+  #   (`failed`): a page that is broken for every proxy must not burn the whole pool. A failed
+  #   key goes to the BACK of the queue, so a burst of dead proxies (a new pool round hands the
+  #   dead ones out first) spreads over many keys instead of using up one key's attempts.
+  #   Waiting for a proxy or a host failure (BinaryError) is not an attempt.
+  # - A given-up key the scraper calls critical (Scraper.critical_page? — one that leads to many
+  #   others, e.g. a directory page) makes the run `critical_failed?`.
+  #
+  # Termination: every key is taken to success at most once and fails at most MAX_ATTEMPTS
+  # times, and there are at most `limit` keys — so the walk is finite; a pool that stays broken
+  # ends it sooner (stop[0] → NoProxiesError, nothing deleted).
+  class PageDiscovery
+    MAX_ATTEMPTS     = 20   # failed attempts before a key is given up (like MAX_VACANCY_RETRIES)
+    MAX_FAILED_SHARE = 0.01 # more keys than this share given up → the run keeps its stale vacancies
+
+    attr_reader :failed
+
+    def initialize(queue, scraper_class)
+      @queue           = queue
+      @scraper_class   = scraper_class
+      @limit           = scraper_class.max_pages
+      @seen            = Set.new
+      @attempts        = Hash.new(0)
+      @held            = 0
+      @failed          = 0
+      @critical_failed = false
+      @capped          = false
+    end
+
+    def add(keys)
+      keys.each do |key|
+        next if @seen.include?(key)
+
+        if @seen.size >= @limit
+          @capped = true
+          next
+        end
+        @seen << key
+        @queue << key
+      end
+    end
+
+    # A worker took `key` off the queue and is about to fetch it.
+    def take
+      @held += 1
+    end
+
+    # The key is done: scraped (its pages already added) or empty.
+    def done
+      @held -= 1
+    end
+
+    # Back to the front of the queue without counting an attempt (no proxy ready, host failure).
+    def put_back(key)
+      @held -= 1
+      @queue.unshift(key)
+    end
+
+    # A failed attempt: to the back of the queue, or given up after MAX_ATTEMPTS.
+    def attempt_failed(key)
+      @held -= 1
+      if (@attempts[key] += 1) >= MAX_ATTEMPTS
+        @failed += 1
+        @critical_failed ||= @scraper_class.critical_page?(key)
+      else
+        @queue.push(key)
+      end
+    end
+
+    def in_flight?
+      @held.positive?
+    end
+
+    def size
+      @seen.size
+    end
+
+    def capped?
+      @capped
+    end
+
+    def too_many_failed?
+      @failed > @seen.size * MAX_FAILED_SHARE
+    end
+
+    def critical_failed?
+      @critical_failed
+    end
+  end
+
+  # A RAM buffer written in bulk: `limit` rows → one DB write (#maybe_flush), and #flush at the
+  # end. Subclasses implement #persist(batch).
+  class Buffer
+    def initialize(db, limit)
       @db       = db
-      @source   = source
+      @limit    = limit
       @buf      = []
       @flushing = false
     end
 
-    def add(structs)
-      @buf.concat(structs)
+    def add(rows)
+      @buf.concat(rows)
     end
 
     def maybe_flush
-      flush if @buf.size >= VACANCY_BUFFER_LIMIT
+      flush if @buf.size >= @limit
     end
 
     # Persist and clear. `@flushing` guards against a second fiber flushing while
@@ -366,13 +470,21 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
       begin
         @db.call { persist(batch) }
       rescue StandardError
-        # Put the batch back before re-raising: its pages are already in
-        # `scraped_pages`, so a dropped batch is silently lost scraping work.
+        # Put the batch back before re-raising: its rows are already fetched (pages in
+        # `scraped_pages`, descriptions off the queue), so a dropped batch is lost work.
         @buf.concat(batch)
         raise
       end
     ensure
       @flushing = false
+    end
+  end
+
+  # Phase 1: scraped listing rows, upserted.
+  class VacancyBuffer < Buffer
+    def initialize(db, source)
+      super(db, VACANCY_BUFFER_LIMIT)
+      @source = source
     end
 
     private
@@ -398,23 +510,67 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     end
   end
 
+  # Phase 2: fetched descriptions `{ id:, description_html:, description: }`, bulk-updated.
+  class DescriptionBuffer < Buffer
+    def initialize(db)
+      super(db, DESCRIPTION_FLUSH_SIZE)
+    end
+
+    private
+
+    def persist(batch)
+      bulk_update_descriptions(batch)
+      Vacancy.where(id: batch.map { |r| r[:id] }).import
+    end
+
+    # Bulk-update descriptions in one statement. A pure UPDATE
+    # (not upsert_all) — the rows already exist, and upsert's INSERT path would
+    # violate NOT NULL on the id+description-only tuples.
+    #
+    # The batch travels as three array binds unnested into rows, not as an interpolated
+    # `VALUES (…), (…)` list. The SQL text is then constant whatever the batch size, so
+    # Postgres parses one statement instead of a new one per batch — and there is no
+    # string-built SQL left for a future edit (or a static analyser) to get wrong.
+    def bulk_update_descriptions(rows)
+      Vacancy.connection.exec_update(BULK_UPDATE_DESCRIPTIONS_SQL, 'bulk_update_descriptions', [
+        array_bind(rows.map { |r| r[:id] },               ActiveRecord::Type::BigInteger.new),
+        array_bind(rows.map { |r| r[:description] },      ActiveRecord::Type::Text.new),
+        array_bind(rows.map { |r| r[:description_html] }, ActiveRecord::Type::Text.new)
+      ])
+    end
+
+    def array_bind(values, subtype)
+      ActiveRecord::Relation::QueryAttribute.new(
+        nil, values, ActiveRecord::ConnectionAdapters::PostgreSQL::OID::Array.new(subtype, ',')
+      )
+    end
+  end
+
   # Every run emits JSON events for Grafana (catalogue: .ai/docs/observability.md):
   # vacancy_sync_started → vacancy_sync_proxy_pool_ready (per source) →
   # vacancy_sync_listing_finished / vacancy_sync_descriptions_finished (per source and
   # phase, also on failure) → vacancy_sync_finished (always, with the run's result).
-  def perform!(sources: Source.all, **)
+  #
+  # descriptions_only: true resumes a run stopped in Phase 2 — no listing, only the sources
+  # that fetch descriptions, and only their vacancies still without one (the Phase 2 cursor).
+  # Started by hand (Vacancy::Job::SyncVacancies.perform_later(descriptions_only: true)); the
+  # schedule always runs both phases, so the listing never goes stale.
+  def perform!(sources: Source.all, descriptions_only: false, **)
     skip_authorize
 
-    started     = monotonic
-    @session_id = (Time.current.to_f * 1000).to_i
-    @db         = DbGateway.new
-    @proxy_mate = ApplyMate::Client::ProxyMate.new
-    @pools      = {}
-    @synced     = []
-    sources     = sources.to_a
+    started            = monotonic
+    @session_id        = (Time.current.to_f * 1000).to_i
+    @db                = DbGateway.new
+    @proxy_mate        = ApplyMate::Client::ProxyMate.new
+    @pools             = {}
+    @synced            = []
+    @descriptions_only = descriptions_only
+    sources            = sources.to_a
+    sources            = sources.select { |source| source.scraper.constantize.fetches_description? } if descriptions_only
 
     log(event: 'vacancy_sync_started', session_id: @session_id, started_at_ms: @session_id,
-        sources: sources.map(&:name).join(', ')) # a string: Loki's `| json` drops arrays
+        sources: sources.map(&:name).join(', '), # a string: Loki's `| json` drops arrays
+        descriptions_only: descriptions_only)
 
     @impersonate_targets = impersonate_targets(proxy_mate_meta)
 
@@ -487,7 +643,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   # A source's listing → description pipeline. A failure is already reported by the
   # phase's summary event; it is contained here so the other sources keep syncing.
   def sync_source_pipeline(source)
-    sync_source(source)
+    sync_source(source) unless @descriptions_only
     # Sources whose listing already carries the description (Djinni) have no second
     # pass — there is no detail page left to visit.
     fetch_description_for_source(source) if source.scraper.constantize.fetches_description?
@@ -510,9 +666,11 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     error = e
     raise
   ensure
+    # A listing that kept its stale vacancies finished, but not cleanly: warn.
+    level = if error then :error elsif summary.key?(:deletion_skipped) then :warn else :info end
     log(event: event, session_id: @session_id, source: source.name,
         result: error ? 'failed' : 'ok', duration_s: (monotonic - started).round(3),
-        **summary, **stats.to_h, **pool.take_counts!, **error_fields(error), level: error ? :error : :info)
+        **summary, **stats.to_h, **pool.take_counts!, **error_fields(error), level: level)
   end
 
   def log_run_finished(sources, started, error)
@@ -544,17 +702,23 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   def sync_source(source)
     pool = @pools[source.id]
     log_phase('vacancy_sync_listing_finished', source) do |summary, stats|
+      scraper_class = source.scraper.constantize
       count_before  = with_db { source.vacancies.count }
       external_ids  = Concurrent::Array.new
       stop          = [ false ]
-      pages_queue   = listing_pages(source, pool, stats, stop)
+      pages         = listing_pages(scraper_class, source, pool, stats, stop)
+      pages_queue   = []
+      discovery     = PageDiscovery.new(pages_queue, scraper_class) if scraper_class.discovers_pages?
+      discovery ? discovery.add(pages) : pages_queue.concat(pages)
       last_page     = { counts: Hash.new(0), boundary: nil }
       scraped_pages = Set.new
       buffer        = VacancyBuffer.new(@db, source)
       barrier       = Async::Barrier.new
 
       WORKERS_PER_SOURCE.times do
-        barrier.async { scrape_pages(source, pages_queue, external_ids, last_page, scraped_pages, stop, buffer, pool, stats) }
+        barrier.async do
+          scrape_pages(source, pages_queue, external_ids, last_page, scraped_pages, stop, buffer, pool, stats, discovery)
+        end
       end
 
       begin
@@ -570,10 +734,13 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
       # external_ids could have duplicates
       active_ids = external_ids.uniq
       summary.merge!(pages: scraped_pages.size, vacancies: active_ids.size)
+      summary.merge!(pages_discovered: discovery.size, pages_failed: discovery.failed) if discovery
 
       raise NoProxiesError, I18n.t('vacancy.sync.no_proxies') if stop[0]
 
-      stale = clean_old_vacancies(source, active_ids)
+      skipped = discovery && deletion_skip_reason(source, discovery, active_ids.size)
+      summary[:deletion_skipped] = skipped if skipped
+      stale = skipped ? 0 : clean_old_vacancies(source, active_ids)
       Vacancy::Operation::CountBySource.expire!
 
       # Single writer per source (the job's limits_concurrency), so the row-count delta
@@ -583,18 +750,42 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     end
   end
 
-  # The pages Phase 1 walks: 1..MAX_PAGES for a paginated source, or the keys the scraper
+  # A discovers_pages? source learns how big the site is only while walking it, so a run the
+  # pool finished may still have missed part of it. Returns why its stale vacancies are kept
+  # this run, or nil to delete them:
+  #   capped         — Scraper.max_pages keys were queued and more were dropped;
+  #   critical_pages — a key Scraper.critical_page? calls critical was given up (a directory
+  #                    page hides ~200 companies, whatever the share of failed keys);
+  #   failed_pages   — more than PageDiscovery::MAX_FAILED_SHARE of the keys were given up;
+  #   shortfall      — fewer than (1 − MAX_LISTING_SHORTFALL) of the vacancies the previous run
+  #                    collected (an index or directory page that lists only part of the site).
+  # The previous count lives in Rails.cache (solid_cache). It is rewritten by every run that is
+  # not known to be incomplete (the first three reasons), shortfall runs included — so a real drop
+  # is deleted one run later and no run can block deletion for good, while a capped or failed run
+  # cannot lower the baseline. No stored count (first run, evicted) → no shortfall check.
+  def deletion_skip_reason(source, discovery, collected)
+    return 'capped' if discovery.capped?
+    return 'critical_pages' if discovery.critical_failed?
+    return 'failed_pages' if discovery.too_many_failed?
+
+    key      = "vacancy_sync/listed_vacancies/#{source.id}"
+    previous = Rails.cache.read(key)
+    Rails.cache.write(key, collected)
+    'shortfall' if previous && collected < previous * (1 - MAX_LISTING_SHORTFALL)
+  end
+
+  # The pages Phase 1 walks: 1..max_pages for a paginated source, or the keys the scraper
   # reads from the site (Scraper.lists_pages?) — one proxied request, retried on another proxy
   # like any page. Stops when the pool is exhausted (stop[0], no pages → NoProxiesError).
-  # More than MAX_LISTED_PAGES keys fail the source instead of being cut: a cut list would
-  # leave whole pages unread, and their vacancies would be deleted as stale.
-  def listing_pages(source, pool, stats, stop)
-    scraper_class = source.scraper.constantize
-    return (1..MAX_PAGES).to_a unless scraper_class.lists_pages?
+  # More than Scraper.max_pages listed keys fail the source instead of being cut: a cut list
+  # would leave whole pages unread, and their vacancies would be deleted as stale. A
+  # discovers_pages? source lists only its root keys here; PageDiscovery caps what they lead to.
+  def listing_pages(scraper_class, source, pool, stats, stop)
+    return (1..scraper_class.max_pages).to_a unless scraper_class.lists_pages?
 
     pages = read_listed_pages(scraper_class, source, pool, stats, stop)
-    if pages.size > MAX_LISTED_PAGES
-      raise TooManyPagesError, "#{source.name} lists #{pages.size} pages, more than MAX_LISTED_PAGES (#{MAX_LISTED_PAGES})"
+    if pages.size > scraper_class.max_pages
+      raise TooManyPagesError, "#{source.name} lists #{pages.size} pages, more than its max_pages (#{scraper_class.max_pages})"
     end
 
     pages
@@ -639,6 +830,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
       stop         = [ false ]
       retry_counts = Hash.new(0)
       last_id      = 0
+      descriptions = DescriptionBuffer.new(@db)
 
       loop do
         break if stop[0]
@@ -656,26 +848,19 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
 
         last_id = vacancies_queue.last.id
         total  += vacancies_queue.size
-        updates = Concurrent::Array.new
         barrier = Async::Barrier.new
 
         DESCRIPTION_WORKERS.times do
-          barrier.async { fetch_description_worker(source, vacancies_queue, done, updates, retry_counts, stop, skipped, pool, stats) }
+          barrier.async { fetch_description_worker(source, vacancies_queue, done, descriptions, retry_counts, stop, skipped, pool, stats) }
         end
 
         begin
           barrier.wait
         ensure
           # Siblings of a worker that raised are stopped, and descriptions already fetched
-          # in this batch are still written — one bulk write per cursor-batch.
+          # are still written before the source is judged failed.
           barrier.stop
-          if updates.any?
-            rows = updates.to_a
-            with_db do
-              bulk_update_descriptions(rows)
-              Vacancy.where(id: rows.map { |r| r[:id] }).import
-            end
-          end
+          descriptions.flush
         end
       end
 
@@ -686,7 +871,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     end
   end
 
-  def fetch_description_worker(source, vacancies_queue, done, updates, retry_counts, stop, skipped, pool, stats)
+  def fetch_description_worker(source, vacancies_queue, done, descriptions, retry_counts, stop, skipped, pool, stats)
     scraper_class = source.scraper.constantize
 
     loop do
@@ -716,7 +901,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
         if html.present?
           # Store the markup as the source wrote it and derive the plain-text column
           # from that same string, so the two can never describe different content.
-          updates << { id: vacancy.id, description_html: html, description: scraper_class.to_plain_text(html) }
+          descriptions.add([ { id: vacancy.id, description_html: html, description: scraper_class.to_plain_text(html) } ])
           done[0] += 1
         else
           stats.empty!
@@ -749,6 +934,9 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
         pool.release(proxy)
         proxy = nil
       end
+
+      # Outside the request's rescue: a DB error here is not a proxy failure to retry.
+      descriptions.maybe_flush
     end
   end
 
@@ -766,27 +954,39 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
                    (scraped_pages.any? && scraped_pages.include?(page))
   end
 
-  def scrape_pages(source, pages_queue, external_ids, last_page, scraped_pages, stop, buffer, pool, stats)
-    scraper_class = source.scraper.constantize
-    listed_pages  = scraper_class.lists_pages?
+  # `discovery` (PageDiscovery) only for a discovers_pages? source: its pages add keys to the
+  # queue, a worker that finds the queue empty waits while another still holds a key, and a key
+  # is given up after PageDiscovery::MAX_ATTEMPTS failed attempts. Otherwise nil, and pages go
+  # back to the queue directly.
+  def scrape_pages(source, pages_queue, external_ids, last_page, scraped_pages, stop, buffer, pool, stats, discovery)
+    scraper_class  = source.scraper.constantize
+    listed_pages   = scraper_class.lists_pages?
+    put_back       = discovery ? discovery.method(:put_back) : pages_queue.method(:unshift)
+    failed_attempt = discovery ? discovery.method(:attempt_failed) : pages_queue.method(:unshift)
 
     loop do
       begin
         proxy = nil
 
         page = pages_queue.shift
+        if page.nil? && !stop[0] && discovery&.in_flight?
+          # Another worker's page may still add keys: exit only once nothing is held.
+          sleep(0.2)
+          next
+        end
 
         break if break_fiber_condition(scraped_pages, last_page, stop, page)
         next if next_fiber_condition(page, scraped_pages, last_page)
 
+        discovery&.take
         proxy = pool.acquire
         unless proxy
           if pool.exhausted?
             stop[0] = true
-            pages_queue.unshift(page)
+            put_back.call(page)
             break
           end
-          pages_queue.unshift(page)
+          put_back.call(page)
           sleep(0.2)
           next
         end
@@ -794,6 +994,10 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
         stats.request!
         scraper = build_scraper(scraper_class, source, proxy)
         listing = scraper.fetch_listing(page: page)
+        if discovery
+          discovery.add(listing.pages)
+          listing = listing.vacancies
+        end
 
         if listing&.any?
           scraped_pages << page
@@ -826,23 +1030,24 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
             pages_queue.unshift(page)
           end
         end
+        discovery&.done
       rescue ApplyMate::Scraper::Base::DeadProxyError
         stats.dead!
         pool.drop(proxy)
         proxy = nil
-        pages_queue.unshift(page)
+        failed_attempt.call(page)
         retry
       rescue ApplyMate::Client::ImpersonateHttp::BinaryError
         stop[0] = true
         pool.release(proxy, ok: false)
         proxy = nil
-        pages_queue.unshift(page)
+        put_back.call(page)
         raise # the host cannot run curl at all — retrying would only burn the pool
       rescue StandardError => e
         stats.error!(e)
         pool.release(proxy, ok: false)
         proxy = nil
-        pages_queue.unshift(page)
+        failed_attempt.call(page)
         retry
       ensure
         pool.release(proxy)
@@ -869,27 +1074,5 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     return 0 if active_ids.empty?
 
     with_db { source.vacancies.where.not(external_id: active_ids).destroy_all.size }
-  end
-
-  # Bulk-update descriptions for a cursor-batch in one statement. A pure UPDATE
-  # (not upsert_all) — the rows already exist, and upsert's INSERT path would
-  # violate NOT NULL on the id+description-only tuples.
-  #
-  # The batch travels as three array binds unnested into rows, not as an interpolated
-  # `VALUES (…), (…)` list. The SQL text is then constant whatever the batch size, so
-  # Postgres parses one statement instead of a new one per batch — and there is no
-  # string-built SQL left for a future edit (or a static analyser) to get wrong.
-  def bulk_update_descriptions(rows)
-    Vacancy.connection.exec_update(BULK_UPDATE_DESCRIPTIONS_SQL, 'bulk_update_descriptions', [
-      array_bind(rows.map { |r| r[:id] },               ActiveRecord::Type::BigInteger.new),
-      array_bind(rows.map { |r| r[:description] },      ActiveRecord::Type::Text.new),
-      array_bind(rows.map { |r| r[:description_html] }, ActiveRecord::Type::Text.new)
-    ])
-  end
-
-  def array_bind(values, subtype)
-    ActiveRecord::Relation::QueryAttribute.new(
-      nil, values, ActiveRecord::ConnectionAdapters::PostgreSQL::OID::Array.new(subtype, ',')
-    )
   end
 end

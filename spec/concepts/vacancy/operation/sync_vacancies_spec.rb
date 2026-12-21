@@ -16,7 +16,7 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
     # through thousands of fiber iterations with mocked HTTP responses.
     stub_const('Vacancy::Operation::SyncVacancies::WORKERS_PER_SOURCE', 1)
     stub_const('Vacancy::Operation::SyncVacancies::DESCRIPTION_WORKERS', 1)
-    stub_const('Vacancy::Operation::SyncVacancies::MAX_PAGES', 3)
+    stub_const('ApplyMate::Scraper::Base::MAX_PAGES', 3)
     stub_const('Vacancy::Operation::SyncVacancies::LAST_PAGE_CONFIRMATIONS', 1)
     # Refill only once the pool is empty, without waiting: a run with one proxy finishes in
     # milliseconds, and the dead-proxy examples must not idle through REFILL_INTERVAL.
@@ -293,8 +293,8 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
     end
 
     # A cut page list would leave branches unread and delete their vacancies as stale.
-    it 'fails the source without deleting anything when the site lists more pages than MAX_LISTED_PAGES' do
-      stub_const('Vacancy::Operation::SyncVacancies::MAX_LISTED_PAGES', 0)
+    it 'fails the source without deleting anything when the site lists more pages than its max_pages' do
+      stub_const('ApplyMate::Scraper::RobotaUa::MAX_PAGES', 0)
       create(:vacancy, source: source_robota)
       events = capture_logged_events
 
@@ -302,6 +302,272 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
       expect(@searched).to be_empty
       expect(events.find { |e| e['event'] == 'vacancy_sync_listing_finished' })
         .to include('result' => 'failed', 'error_class' => described_class::TooManyPagesError.name)
+    end
+  end
+
+  # Pages discovered while scraping (discovers_pages?): the directory index gives the letters,
+  # each letter page its companies and next pages, each company page its other job pages.
+  describe 'Wellfound source' do
+    let!(:source_wf) { create(:source, name: 'Wellfound', base_url: 'https://wellfound.com/', scraper: 'ApplyMate::Scraper::Wellfound') }
+    let(:operation)  { described_class.new(sources: [ source_wf ]) }
+    let(:scraper)    { ApplyMate::Scraper::Wellfound }
+    let(:proxies)    { [ proxy_mate_row(1), proxy_mate_row(2), proxy_mate_row(3) ] }
+
+    before { stub_proxy_mate('wellfound', proxies) }
+
+    def listing_event(events)
+      events.find { |e| e['event'] == 'vacancy_sync_listing_finished' }
+    end
+
+    # The real scraper on the real pages: letter a links 217 companies over 7 pages; one of them
+    # serves Checkr's 48-job list (page 2 is a redirect, so 28 jobs), the others have no jobs;
+    # every other letter is gone (Wellfound 404).
+    it 'walks the directory down to every company job page and fetches the new descriptions' do
+      checkr = 'https://wellfound.com/company/a-different-world-preschool-daycare/jobs'
+      pages  = {
+        scraper::DIRECTORY_URL                                => 'directory_index',
+        'https://wellfound.com/browse/startups-hiring/name/a' => 'directory_letter_page',
+        checkr                                                => 'company_jobs_page1',
+        "#{checkr}?page=2"                                    => 'company_jobs_out_of_range',
+        "#{checkr}?page=3"                                    => 'company_jobs_last_page'
+      }
+      requested = []
+      allow_any_instance_of(ApplyMate::Client::ImpersonateHttp).to receive(:get) do |_client, url|
+        requested << url
+        fixture = pages[url] || case url
+                                when %r{/name/a\?page=} then 'directory_letter_last_page'
+                                when %r{/name/}         then 'company_not_found'
+                                when %r{/company/}      then 'company_jobs_empty'
+                                when %r{/jobs/\d}       then 'job_detail'
+                                end
+        ApplyMate::Client::ImpersonateHttp::Response.new(file_fixture("wellfound/#{fixture}.html").read, {}, fixture == 'company_not_found' ? 404 : 200, url)
+      end
+      stale  = create(:vacancy, source: source_wf, external_id: 'closed')
+      events = capture_logged_events
+
+      operation.call
+
+      expect(source_wf.vacancies.count).to eq(28)
+      expect(source_wf.vacancies.pluck(:company_name).uniq).to eq([ 'Checkr' ])
+      expect(source_wf.vacancies.pluck(:description_html)).to all(start_with('<p>San Francisco · Full time'))
+      expect(Vacancy.exists?(stale.id)).to be(false)
+      expect(requested.tally.values.uniq).to eq([ 1 ]) # every page once
+      expect(requested.count { |url| url.include?('/company/') }).to eq(217 + 2)
+      expect(listing_event(events)).to include(
+        'result' => 'ok', 'level' => 'info', 'vacancies' => 28, 'stale_deleted' => 1, 'pages_discovered' => 26 + 6 + 217 + 2,
+        'pages_failed' => 0
+      )
+      expect(listing_event(events)).not_to have_key('deletion_skipped')
+    end
+
+    context 'with the pages stubbed at the scraper' do
+      let(:site) { {} } # key => [external ids, discovered keys], or a lambda raising
+      let(:fetched) { [] }
+
+      def vacancy_struct(id)
+        ApplyMate::Operation::Struct.new(source_id: source_wf.id, title: "Job #{id}", url: "https://wellfound.com/jobs/#{id}-job",
+                                         company_name: 'Acme', company_icon_url: nil, external_id: id)
+      end
+
+      before do
+        allow_any_instance_of(scraper).to receive(:list_pages).and_return([ 'root' ])
+        allow_any_instance_of(scraper).to receive(:fetch_description).and_return('<p>Full description</p>')
+        allow_any_instance_of(scraper).to receive(:fetch_listing) do |_scraper, page:|
+          fetched << page
+          entry = site.fetch(page)
+          entry = entry.call if entry.respond_to?(:call)
+          ids, keys = entry
+          ApplyMate::Scraper::Base::Listing.new(vacancies: ids.map { |id| vacancy_struct(id) }, pages: keys)
+        end
+      end
+
+      context 'when pages link to each other' do
+        let(:site) do
+          { 'root' => [ %w[1], %w[x y x root] ], 'x' => [ %w[2], %w[y root] ], 'y' => [ %w[3 1], [] ] }
+        end
+
+        it 'fetches every discovered key exactly once and keeps all their vacancies' do
+          operation.call
+
+          expect(fetched).to contain_exactly('root', 'x', 'y')
+          expect(source_wf.vacancies.pluck(:external_id)).to contain_exactly('1', '2', '3')
+        end
+      end
+
+      # A worker that finds the queue empty while another still holds a page must wait: that page
+      # may add keys. With two workers, x and y then run side by side.
+      context 'when the queue is empty while a page is still in flight' do
+        let(:in_progress) { [ 0, 0 ] } # [now, max]
+        let(:slow) do
+          lambda do |result|
+            lambda do
+              in_progress[0] += 1
+              in_progress[1] = [ in_progress[1], in_progress[0] ].max
+              sleep(0.3) # longer than the idle worker's 0.2 s poll
+              in_progress[0] -= 1
+              result
+            end
+          end
+        end
+        let(:site) { { 'root' => slow.call([ [], %w[x y] ]), 'x' => slow.call([ %w[1], [] ]), 'y' => slow.call([ %w[2], [] ]) } }
+
+        before { stub_const('Vacancy::Operation::SyncVacancies::WORKERS_PER_SOURCE', 2) }
+
+        it 'keeps the idle worker until the page in flight has added its keys, then ends' do
+          Timeout.timeout(10) { operation.call }
+
+          expect(fetched).to contain_exactly('root', 'x', 'y')
+          expect(in_progress[1]).to eq(2)
+          expect(source_wf.vacancies.pluck(:external_id)).to contain_exactly('1', '2')
+        end
+      end
+
+      context 'when the site links more pages than Scraper.max_pages' do
+        let(:site) { { 'root' => [ %w[1], %w[a b c d] ], 'a' => [ %w[2], [] ], 'b' => [ %w[3], [] ] } }
+
+        let(:cache) { ActiveSupport::Cache::MemoryStore.new }
+
+        before do
+          stub_const('ApplyMate::Scraper::Wellfound::MAX_PAGES', 3)
+          allow(Rails).to receive(:cache).and_return(cache)
+          cache.write("vacancy_sync/listed_vacancies/#{source_wf.id}", 10)
+        end
+
+        it 'fetches only up to the cap, keeps the stale vacancies of that run and the shortfall baseline' do
+          stale  = create(:vacancy, source: source_wf, external_id: 'closed')
+          events = capture_logged_events
+
+          operation.call
+
+          expect(fetched).to contain_exactly('root', 'a', 'b')
+          expect(Vacancy.exists?(stale.id)).to be(true)
+          expect(cache.read("vacancy_sync/listed_vacancies/#{source_wf.id}")).to eq(10) # an incomplete run does not lower it
+          expect(listing_event(events)).to include('result' => 'ok', 'pages_discovered' => 3, 'stale_deleted' => 0,
+                                                   'deletion_skipped' => 'capped', 'level' => 'warn')
+        end
+      end
+
+      context 'when one page is broken for every proxy' do
+        let(:site) do
+          { 'root' => [ %w[1], %w[broken ok] ], 'ok' => [ %w[2], [] ],
+            'broken' => -> { raise ApplyMate::Scraper::Base::DeadProxyError, 'no job list (page data changed or blocked)' } }
+        end
+
+        before { stub_const('Vacancy::Operation::SyncVacancies::PageDiscovery::MAX_ATTEMPTS', 2) }
+
+        it 'gives the page up after MAX_ATTEMPTS, finishes the rest and keeps the stale vacancies' do
+          stale  = create(:vacancy, source: source_wf, external_id: 'closed')
+          events = capture_logged_events
+
+          operation.call
+
+          expect(fetched.count('broken')).to eq(2)
+          expect(source_wf.vacancies.pluck(:external_id)).to contain_exactly('1', '2', 'closed')
+          expect(Vacancy.exists?(stale.id)).to be(true)
+          expect(listing_event(events)).to include('result' => 'ok', 'pages_failed' => 1, 'dead_proxies' => 2,
+                                                   'deletion_skipped' => 'failed_pages')
+        end
+      end
+
+      # A new pool round hands out the dead proxies first: that burst must spread over the queue,
+      # not use up one page's attempts.
+      context 'when a burst of dead proxies hits the first pages' do
+        let(:burst) { [ 2 ] }
+        let(:page)  do
+          lambda do |ids|
+            lambda do
+              if burst[0].positive?
+                burst[0] -= 1
+                raise ApplyMate::Scraper::Base::DeadProxyError, 'HTTP 429'
+              end
+              [ ids, [] ]
+            end
+          end
+        end
+        let(:site) { { 'root' => [ [], %w[a b c] ], 'a' => page.call(%w[1]), 'b' => page.call(%w[2]), 'c' => page.call(%w[3]) } }
+
+        before { stub_const('Vacancy::Operation::SyncVacancies::PageDiscovery::MAX_ATTEMPTS', 2) }
+
+        it 'retries a failed page after the others, so no working page is given up' do
+          events = capture_logged_events
+
+          operation.call
+
+          expect(fetched).to eq(%w[root a b c a b])
+          expect(source_wf.vacancies.pluck(:external_id)).to contain_exactly('1', '2', '3')
+          expect(listing_event(events)).to include('pages_failed' => 0, 'dead_proxies' => 2)
+          expect(listing_event(events)).not_to have_key('deletion_skipped')
+        end
+      end
+
+      # A directory page hides ~200 companies: losing one is never "few enough failed pages".
+      context 'when a critical page is given up' do
+        let(:others) { (1..150).map { |n| "k#{n}" } }
+        let(:site) do
+          { 'root' => [ %w[1], [ 'dir', *others ] ],
+            'dir'  => -> { raise ApplyMate::Scraper::Base::DeadProxyError, 'no company directory (page data changed or blocked)' } }
+            .merge(others.index_with { [ [], [] ] })
+        end
+
+        before do
+          stub_const('Vacancy::Operation::SyncVacancies::PageDiscovery::MAX_ATTEMPTS', 2)
+          allow(scraper).to receive(:critical_page?).and_call_original
+          allow(scraper).to receive(:critical_page?).with('dir').and_return(true)
+        end
+
+        it 'keeps the stale vacancies though under 1% of the pages failed' do
+          stale  = create(:vacancy, source: source_wf, external_id: 'closed')
+          events = capture_logged_events
+
+          operation.call
+
+          expect(Vacancy.exists?(stale.id)).to be(true)
+          expect(listing_event(events)).to include('result' => 'ok', 'pages_discovered' => 152, 'pages_failed' => 1,
+                                                   'deletion_skipped' => 'critical_pages')
+        end
+      end
+
+      # Termination when the world stays broken: every proxy dies on every page.
+      context 'when no proxy gets through' do
+        let(:proxies) { [ proxy_mate_row(1) ] }
+        let(:site)    { { 'root' => -> { raise ApplyMate::Scraper::Base::DeadProxyError, 'HTTP 403 Security Check' } } }
+
+        it 'stops with NoProxiesError and deletes nothing' do
+          stale  = create(:vacancy, source: source_wf, external_id: 'closed')
+          events = capture_logged_events
+
+          Timeout.timeout(10) { operation.call }
+
+          expect(Vacancy.exists?(stale.id)).to be(true)
+          expect(listing_event(events)).to include('result' => 'failed', 'error_class' => described_class::NoProxiesError.name,
+                                                   'pages_failed' => 0)
+          expect(listing_event(events)).not_to have_key('stale_deleted')
+        end
+      end
+
+      # An index or directory page that lists only part of the site looks like a complete run.
+      context 'when a run collects far fewer vacancies than the previous one' do
+        let(:site) { { 'root' => [ %w[1], [] ] } }
+        let(:cache) { ActiveSupport::Cache::MemoryStore.new }
+
+        before do
+          allow(Rails).to receive(:cache).and_return(cache)
+          cache.write("vacancy_sync/listed_vacancies/#{source_wf.id}", 10)
+        end
+
+        it 'keeps the stale vacancies once, and deletes them on the next run that confirms the drop' do
+          stale  = create(:vacancy, source: source_wf, external_id: 'closed')
+          events = capture_logged_events
+
+          described_class.new(sources: [ source_wf ]).call
+          expect(Vacancy.exists?(stale.id)).to be(true)
+          expect(listing_event(events)).to include('deletion_skipped' => 'shortfall', 'stale_deleted' => 0)
+
+          stub_proxy_mate('wellfound', proxies)
+          described_class.new(sources: [ source_wf ]).call
+          expect(Vacancy.exists?(stale.id)).to be(false)
+        end
+      end
     end
   end
 
@@ -475,6 +741,51 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
       stub_const('Vacancy::Operation::SyncVacancies::VACANCY_FETCH_BATCH', 5)
       operation.call
       expect(source_dou.vacancies.pluck(:description).compact.size).to eq(20)
+    end
+
+    # A batch of a slow source takes hours: what is fetched must reach the DB before the batch
+    # ends, so a stopped run loses at most one unwritten buffer.
+    it 'writes descriptions every DESCRIPTION_FLUSH_SIZE, before the batch ends' do
+      stub_const('Vacancy::Operation::SyncVacancies::DESCRIPTION_FLUSH_SIZE', 5)
+      written_at_last_fetch = nil
+      fetches = 0
+      allow_any_instance_of(ApplyMate::Client::ImpersonateHttp).to receive(:get)
+        .with(a_string_including('jobs.dou.ua/companies/')) do |_instance, _url|
+          fetches += 1
+          written_at_last_fetch = source_dou.vacancies.where.not(description_html: [ nil, '' ]).count if fetches == 20
+          ApplyMate::Client::ImpersonateHttp::Response.new(file_fixture("dou/list/details/#{fetches}.html").read, {}, 200)
+        end
+
+      operation.call
+
+      expect(written_at_last_fetch).to be >= 15
+      expect(source_dou.vacancies.where.not(description_html: [ nil, '' ]).count).to eq(20)
+    end
+
+    context 'with descriptions_only: true (resuming a run stopped in Phase 2)' do
+      let(:operation) { described_class.new(sources: [ source_dou, source_djinni ], descriptions_only: true) }
+      let!(:source_djinni) { create(:source, name: 'Djinni', base_url: 'https://djinni.co', scraper: 'ApplyMate::Scraper::Djinni') }
+
+      it 'skips the listing and fetches only the descriptions still missing' do
+        done    = create(:vacancy, source: source_dou, external_id: 'done', description_html: '<p>Kept</p>', description: 'Kept')
+        pending = create(:vacancy, source: source_dou, external_id: 'pending', url: 'https://jobs.dou.ua/companies/acme/vacancies/1/',
+                                   description_html: nil, description: nil)
+        expect_any_instance_of(ApplyMate::Client::ImpersonateHttp).not_to receive(:post)
+        expect_any_instance_of(ApplyMate::Scraper::Djinni).not_to receive(:fetch_listing)
+        events = capture_logged_events
+
+        operation.call
+
+        expect(pending.reload.description_html).to be_present
+        expect(done.reload.description_html).to eq('<p>Kept</p>')
+        expect(source_dou.vacancies.count).to eq(2) # no listing → nothing deleted as stale
+        expect(events.map { |e| e['event'] }).not_to include('vacancy_sync_listing_finished')
+        expect(events.find { |e| e['event'] == 'vacancy_sync_started' })
+          .to include('sources' => 'Dou', 'descriptions_only' => true)
+        expect(events.find { |e| e['event'] == 'vacancy_sync_descriptions_finished' })
+          .to include('result' => 'ok', 'missing' => 1, 'fetched' => 1)
+        expect(events.find { |e| e['event'] == 'vacancy_sync_finished' }).to include('result' => 'ok')
+      end
     end
   end
 

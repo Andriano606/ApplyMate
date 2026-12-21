@@ -15,7 +15,8 @@ class Vacancy::Job::SyncVacancies < ApplicationJob
   # the use counts live in RAM and cannot see the other run.
   limits_concurrency to: 1, key: 'vacancy_sync_vacancies', duration: 12.hours
 
-  def perform
-    Vacancy::Operation::SyncVacancies.call
+  # descriptions_only: true — resume a run stopped while fetching descriptions (see the operation).
+  def perform(descriptions_only: false)
+    Vacancy::Operation::SyncVacancies.call(descriptions_only: descriptions_only)
   end
 end

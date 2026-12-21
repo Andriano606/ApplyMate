@@ -25,6 +25,9 @@ class ApplyMate::Scraper::RobotaUa < ApplyMate::Scraper::Base
   # pages come back empty — just empty.
   COUNT_SPARE_SHARE = 0.05
   COUNT_SPARE_MIN   = 5
+  # Bound on the page keys #list_pages may return in one run — one key per branch search page,
+  # ≈1030 for ≈100 000 vacancies. More fails the source (SyncVacancies::TooManyPagesError).
+  MAX_PAGES = 3000
 
   # Every vacancy, as the site's own search sends it: the non-null switches all off, military
   # vacancies included.
@@ -64,6 +67,10 @@ class ApplyMate::Scraper::RobotaUa < ApplyMate::Scraper::Base
 
   def self.lists_pages?
     true
+  end
+
+  def self.max_pages
+    MAX_PAGES
   end
 
   def initialize(source, client)

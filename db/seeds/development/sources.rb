@@ -28,6 +28,13 @@ SOURCES = [
     scraper: 'ApplyMate::Scraper::RobotaUa',
     logo_filename: 'robota-ua-logo.png',
     logo_content_type: 'image/png'
+  },
+  {
+    name: 'Wellfound',
+    base_url: 'https://wellfound.com/',
+    scraper: 'ApplyMate::Scraper::Wellfound',
+    logo_filename: 'wellfound-logo.png',
+    logo_content_type: 'image/png'
   }
 ].freeze
 

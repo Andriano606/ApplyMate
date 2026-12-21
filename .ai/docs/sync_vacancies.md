@@ -12,11 +12,12 @@
 |-----------|----------|------|
 | `WORKERS_PER_SOURCE` | 32 | Файберів-воркерів на джерело у Phase 1 (лістинг) |
 | `DESCRIPTION_WORKERS` | 32 | Файберів-воркерів на джерело у Phase 2 (описи). Два джерела одночасно × 32 = `ImpersonateHttp::MAX_PROCESSES` (64 curl-процеси на Pi); більше файберів лише чекали б слот curl, а темп і так задає пул (проксі — раз на `USE_INTERVAL`) |
-| `MAX_PAGES` | 2000 | Верхня межа черги сторінок пагінованого джерела (для `Scraper.lists_pages?` — We Work Remotely, Robota.ua — черга не `1..MAX_PAGES`, а ключі з `Scraper#list_pages`, прочитані на старті фази одним запитом через пул (`listing_pages`); тоді порожня сторінка — просто порожня, без підтверджень кінця і без ретраїв) |
-| `MAX_LISTED_PAGES` | 3000 | Межа ключів від `Scraper#list_pages` (Robota.ua ≈1030). Більше — `TooManyPagesError`, джерело падає до першої сторінки й нічого не видаляє (обрізаний список видалив би вакансії непрочитаних сторінок як застарілі) |
+| `Scraper.max_pages` | `Scraper::Base::MAX_PAGES` = 2000; Wellfound — 30 000 | Верхня межа черги сторінок джерела, оголошена класом скрапера (для `Scraper.lists_pages?` — We Work Remotely, Robota.ua — черга не `1..max_pages`, а ключі з `Scraper#list_pages`, прочитані на старті фази одним запитом через пул (`listing_pages`); тоді порожня сторінка — просто порожня, без підтверджень кінця і без ретраїв. Більше ключів, ніж `max_pages` (Robota.ua — 3000, ≈1030 на запуск), — `TooManyPagesError`: джерело падає до першої сторінки й нічого не видаляє, бо обрізаний список видалив би вакансії непрочитаних сторінок як застарілі. Для `Scraper.discovers_pages?` — Wellfound — це межа **всіх** ключів запуску, і стартових, і знайдених на сторінках, див. «Сторінки, знайдені під час обходу») |
 | `LAST_PAGE_CONFIRMATIONS` | 50 | Скільки разів сторінка має повернути порожній результат, щоб вважатись останньою |
+| `MAX_LISTING_SHORTFALL` | 0.2 | `discovers_pages?`-джерело не видаляє застарілі, якщо зібрало менше за 80% вакансій попереднього запуску (`deletion_skip_reason`) |
 | `VACANCY_FETCH_BATCH` | 1000 | Розмір пачки вакансій, що тягнуться з БД у Phase 2 |
 | `VACANCY_BUFFER_LIMIT` | 1000 | Скільки скрапнутих вакансій тримається в RAM перед bulk-flush у БД (Phase 1) |
+| `DESCRIPTION_FLUSH_SIZE` | 50 | Скільки отриманих описів тримається в RAM перед bulk-UPDATE (Phase 2). Не раз на пачку `VACANCY_FETCH_BATCH`: у повільного джерела пачка може йти годинами, і зупинений чи вбитий запуск втратив би їх усі |
 | `DB_CONCURRENCY` | 5 | Макс. одночасних DB-операцій (== фізичних конектів) у `DbGateway` |
 | `MAX_VACANCY_RETRIES` | 20 | Скільки порожніх відповідей опису до відмови від вакансії (Phase 2) |
 | `HTTP_REQUEST_TIMEOUT` | 25 | Загальний таймаут запиту (curl `--max-time`), з'єднання з проксі входить у нього |
@@ -36,6 +37,13 @@
 | `MAX_REFILL_INTERVAL` | 60 | Стеля backoff, поки ProxyMate не дає нового / падає |
 | `MAX_REFILL_FAILURES` | 3 | Скільки refill-ів поспіль, що нічого не додали (помилки теж), поки пул **порожній**, — і раунд закінчується (раніше — при `remaining: 0`) |
 | `MAX_EMPTY_ROUNDS` | 2 | Скільки раундів **поспіль** без жодного успішного використання — і пул вичерпано (`NoProxiesError`) |
+
+`PageDiscovery` (вкладений клас, лише для `Scraper.discovers_pages?`):
+
+| Константа | Значення | Роль |
+|-----------|----------|------|
+| `MAX_ATTEMPTS` | 20 | Скільки невдалих спроб (`DeadProxyError` або несподівана помилка) на один ключ — і ключ покинуто (`pages_failed`) |
+| `MAX_FAILED_SHARE` | 0.01 | Покинуто більше за 1% ключів запуску → застарілі вакансії не видаляються |
 
 ---
 
@@ -92,7 +100,7 @@ succeeded_within:    21600                                        # додає �
 
 **Кінець раунду:** пул **порожній** і refill нічого не додав при `remaining: 0` (сесія вже мала все, що ProxyMate може дати) **або** `MAX_REFILL_FAILURES` refill-ів поспіль нічого не додали чи впали, поки пул порожній. Поки в пулі є проксі, що лише вичікують `USE_INTERVAL`, раунд не закінчується. Новий раунд (`next_round`, `vacancy_sync_proxy_round_started`): `@uses` скидається, і **всі** проксі з `@known` — мертві (`drop`) і «на пенсії» — повертаються в пул, відсортовані за `last_used_at` (найдавніше використаний — першим, рівні — у порядку, в якому запуск їх отримав) з `available_at = max(last_used_at + USE_INTERVAL, now)`: ця величина не спадає вздовж такого порядку, а `enqueue` тримає порядок серед рівних, тож `@idle` видає найдавніше використаний першим і кожного — не раніше `USE_INTERVAL` від його останнього використання. Refill-и йдуть далі як були: нове від ProxyMate додається до пулу.
 
-**Що зупиняє джерело, коли світ лишається зламаним:** кожен раунд рахує успішні використання (`release` без `ok: false`). `MAX_EMPTY_ROUNDS` (2) раунди **поспіль** без жодного — або seed без жодного проксі — → `@drained` → `exhausted?` → `stop[0]` → фаза кидає `NoProxiesError`. Чому скінченно: успіхів за запуск скінченно (кожен — сторінка з даними, підтвердження кінця списку (≤ `LAST_PAGE_CONFIRMATIONS` на сторінку, сторінок ≤ `MAX_PAGES` або `MAX_LISTED_PAGES`), отриманий опис або порожня відповідь опису (≤ `MAX_VACANCY_RETRIES` на вакансію)), тож після останнього успіху минає щонайбільше `MAX_EMPTY_ROUNDS` раундів; а раунд скінченний — кожен проксі дає йому ≤ `MAX_USES` використань, а сесія не повторює проксі. Гарячого циклу немає: між refill-ами щонайменше `REFILL_INTERVAL`, з backoff.
+**Що зупиняє джерело, коли світ лишається зламаним:** кожен раунд рахує успішні використання (`release` без `ok: false`). `MAX_EMPTY_ROUNDS` (2) раунди **поспіль** без жодного — або seed без жодного проксі — → `@drained` → `exhausted?` → `stop[0]` → фаза кидає `NoProxiesError`. Чому скінченно: успіхів за запуск скінченно (кожен — сторінка з даними (знайдений ключ — щонайбільше раз, ключів ≤ `Scraper.max_pages`), підтвердження кінця списку (≤ `LAST_PAGE_CONFIRMATIONS` на сторінку, сторінок ≤ `Scraper.max_pages`), отриманий опис або порожня відповідь опису (≤ `MAX_VACANCY_RETRIES` на вакансію)), тож після останнього успіху минає щонайбільше `MAX_EMPTY_ROUNDS` раундів; а раунд скінченний — кожен проксі дає йому ≤ `MAX_USES` використань, а сесія не повторює проксі. Гарячого циклу немає: між refill-ами щонайменше `REFILL_INTERVAL`, з backoff.
 
 **Радіус ураження аномалії сайту** (змінений селектор → кожна сторінка `DeadProxyError`): пул вигорає лише в RAM цього запуску (у ProxyMate нічого не потрапляє); кожен проксі — щонайбільше по одному запиту в кожному з `MAX_EMPTY_ROUNDS` раундів, і джерело зупиняється з `NoProxiesError` — без чистки застарілих вакансій.
 
@@ -149,7 +157,7 @@ Phase 2: fetch_description — fetch description URLs → buffer {id,description
 
 Фази складені в **конвеєр на кожне джерело**: в одному `Async` блоці кожне джерело йде `sync_source(source)` → `fetch_description_for_source(source)` у власному файбері, а джерела між собою — **паралельно**. Тобто описи Dou стартують одразу після лістингу Dou, не чекаючи на повільніший лістинг Djinni.
 
-Phase 2 запускається **лише для джерел з `Scraper.fetches_description?` == `true`** (Dou). У Djinni, We Work Remotely і Robota.ua опис уже є в лістингу — детальних сторінок відвідувати нічого.
+Phase 2 запускається **лише для джерел з `Scraper.fetches_description?` == `true`** (Dou, Wellfound). У Djinni, We Work Remotely і Robota.ua опис уже є в лістингу — детальних сторінок відвідувати нічого.
 
 Збій одного джерела не зупиняє інші: `sync_source_pipeline` ловить помилку фази (вона вже записана в підсумкову подію фази) і просто не додає джерело до `@synced`. Джерело, для якого ProxyMate не дав жодного проксі або запит до нього впав (`seed_pool`), пропускається; `NoProxiesError` летить з `perform!` лише коли пропущено всі. `perform!` назовні не кидає помилку джерела — результат запуску видно в події `vacancy_sync_finished` (`result: ok | partial | failed`).
 
@@ -181,7 +189,11 @@ end
 
 Джерело обробляється **пачками**: вакансії тягнуться з БД курсором по `id` (`WHERE id > last_id LIMIT VACANCY_FETCH_BATCH`), щоб не матеріалізувати всю таблицю в пам'яті. На **кожну пачку** піднімається `DESCRIPTION_WORKERS` файберів (більше, ніж у Phase 1 — фаза суто HTTP-очікування). Курсор бере **лише вакансії без `description_html`** — нові за цей запуск і ті, чий попередній фетч деталей провалився; вже наповнені пропускаються (інакше Dou щоразу переобходив би всю таблицю через rate-limited проксі). Це саме та умова, що поступово добиває `description_html` рядкам, зібраним до того, як опис почали зберігати розміткою. Курсор їде по частковому індексу `index_vacancies_pending_description_html` (`(source_id, id) WHERE description_html IS NULL OR description_html = ''`) — без нього кожен запуск сканував би вперед усі вже заповнені рядки джерела.
 
-Воркери не пишуть у БД по одному: успішний опис іде в RAM-масив `updates << { id:, description_html:, description: }` — розмітка як є плюс її ж плейн-текстова проєкція (`Scraper.to_plain_text`), щоб дві колонки не могли розійтися. Після `barrier.wait` робиться **один bulk-UPDATE на пачку** (`bulk_update_descriptions` — `UPDATE … FROM unnest($1::bigint[], $2::text[], $3::text[])`, тобто пачка їде трьома бінд-масивами, а не інтерпольованим `VALUES (…), (…)`: текст SQL константний за будь-якого розміру пачки, Postgres парсить один statement. Чистий UPDATE, не `upsert_all`, бо INSERT-гілка впала б на NOT NULL для id+description рядків), потім ES `.import` по пачці.
+Воркери не пишуть у БД по одному: успішний опис іде в RAM-буфер `DescriptionBuffer` (`{ id:, description_html:, description: }` — розмітка як є плюс її ж плейн-текстова проєкція (`Scraper.to_plain_text`), щоб дві колонки не могли розійтися). Щойно в буфері `DESCRIPTION_FLUSH_SIZE` описів, воркер робить **один bulk-UPDATE** (`DescriptionBuffer#bulk_update_descriptions` — `UPDATE … FROM unnest($1::bigint[], $2::text[], $3::text[])`, тобто рядки їдуть трьома бінд-масивами, а не інтерпольованим `VALUES (…), (…)`: текст SQL константний за будь-якої кількості, Postgres парсить один statement. Чистий UPDATE, не `upsert_all`, бо INSERT-гілка впала б на NOT NULL для id+description рядків), потім ES `.import` цих рядків. Решта дописується в `ensure` після `barrier.wait` кожної пачки — і тоді, коли воркер упав. `VacancyBuffer` і `DescriptionBuffer` — підкласи одного `Buffer` (swap без yield, `@flushing`, повернення рядків у буфер при помилці запису).
+
+### Продовження зупиненого запуску (`descriptions_only`)
+
+Запуск, зупинений у Phase 2, продовжують без лістингу: `Vacancy::Job::SyncVacancies.perform_later(descriptions_only: true)`. Операція бере лише джерела з `fetches_description?`, пропускає `sync_source` і одразу йде в Phase 2 — курсор і так бере лише вакансії без `description_html`, тож уже записані описи не запитуються вдруге. Втрачається щонайбільше незаписаний буфер (< `DESCRIPTION_FLUSH_SIZE`) і лічильники ретраїв. Розклад (`config/recurring.yml`) завжди запускає обидві фази: лістинг не застаріває.
 
 ---
 
@@ -194,7 +206,7 @@ end
 | # | Умова | Причина |
 |---|-------|---------|
 | 1 | `stop[0]` є `true` | Глобальний stop-сигнал: воркер отримав `nil` від пулу і `pool.exhausted?` |
-| 2 | `pages_queue.shift` повернув `nil` | Черга вичерпана: всі сторінки 1..2000 вже розібрані |
+| 2 | `pages_queue.shift` повернув `nil` | Черга вичерпана: всі сторінки 1..`max_pages` вже розібрані. Для `discovers_pages?` — лише коли **жоден** воркер не тримає ключ (`PageDiscovery#in_flight?`); інакше воркер чекає `sleep(0.2)` і пробує знову — та сторінка ще може додати ключі |
 | 3 | `last_page[:boundary]` встановлений і `page >= last_page[:boundary]` | Підтверджено кінець списку; сторінки після межі не мають сенсу |
 
 Додатково на кожній ітерації: якщо `pool.acquire` повернув `nil` і `pool.exhausted?` → `stop[0] = true` + `break`. Якщо пул просто зайнятий (всі проксі на кулдауні / у роботі) → `sleep(0.2)` + `next` (файбер чекає, поки звільниться проксі).
@@ -207,6 +219,27 @@ end
 | 2 | `vacancies_queue.shift` повернув `nil` (пачка оброблена) |
 
 ---
+
+## Сторінки, знайдені під час обходу (`Scraper.discovers_pages?`)
+
+Wellfound не знає наперед, скільки в нього сторінок: `list_pages` дає сторінку 1 кожної літери каталогу компаній, сторінка літери — компанії й інші сторінки літери, сторінка компанії — інші сторінки її вакансій (`.ai/docs/scrapers.md`). `fetch_listing` такого джерела повертає `Scraper::Base::Listing(vacancies, pages)`, а чергу веде `PageDiscovery` (один на запуск і джерело, спільний для `WORKERS_PER_SOURCE` воркерів; файбери однопотокові — звичайні колекції):
+
+- `add(keys)` — у кінець черги, кожен ключ **раз за запуск** (`@seen`), усього ≤ `Scraper.max_pages`; що понад межу — відкидається, запуск `capped?`.
+- `take` / `done` / `put_back(key)` / `attempt_failed(key)` — лічильник ключів, які воркери тримають (`@held`). `take` — після `shift` і перевірок пропуску; `done` — сторінку розібрано (з даними чи порожню, її ключі вже додано); `put_back` — назад на початок черги без спроби (нема готового проксі, `BinaryError`); `attempt_failed` — `DeadProxyError` чи несподівана помилка: у **кінець** черги (сплеск мертвих проксі — новий раунд пулу видає мертвих першими — розходиться по багатьох ключах, а не з'їдає спроби одного), а на `MAX_ATTEMPTS`-й — ключ покинуто (`pages_failed`); покинутий ключ, який `Scraper.critical_page?` вважає критичним (Wellfound — `DirectoryPage`), робить запуск `critical_failed?`. Сторінка, зламана для кожного проксі (змінена розмітка однієї компанії), спалює так щонайбільше `MAX_ATTEMPTS` проксі, а не весь пул.
+- Воркер із порожньою чергою виходить, лише коли `@held` = 0 (умова 2 вище).
+
+**Що зупиняє обхід, коли світ лишається зламаним:** кожен ключ іде в чергу раз, успішно розбирається щонайбільше раз і падає щонайбільше `MAX_ATTEMPTS` разів, ключів ≤ `max_pages` — тож робота скінченна; поки `@held` > 0, хтось виконує запит (≤ `HTTP_REQUEST_TIMEOUT`) чи flush — очікування теж скінченне. Пул, що не дає жодного успіху, зупиняє все раніше: `MAX_EMPTY_ROUNDS` → `stop[0]` → `NoProxiesError`, нічого не видалено.
+
+**Коли застарілі не видаляються** (`deletion_skip_reason`, лише `discovers_pages?`; поле `deletion_skipped` у `vacancy_sync_listing_finished`, `level: warn`, `stale_deleted: 0`). Запуск, що дійшов до кінця без `NoProxiesError`, усе одно міг пропустити частину сайту:
+
+| Причина | Коли |
+|---|---|
+| `capped` | ключів було більше за `Scraper.max_pages` |
+| `critical_pages` | покинуто хоч один критичний ключ (`Scraper.critical_page?`; сторінка каталогу Wellfound — ~200 компаній), за будь-якої частки невдалих |
+| `failed_pages` | покинуто більше за `MAX_FAILED_SHARE` (1%) ключів |
+| `shortfall` | зібрано менше за (1 − `MAX_LISTING_SHORTFALL`) = 80% вакансій попереднього запуску (індекс чи сторінка каталогу показали лише частину сайту) |
+
+Кількість зібраних вакансій попереднього запуску — у `Rails.cache` (`vacancy_sync/listed_vacancies/<source_id>`, solid_cache), переписується кожним запуском, що дійшов до цього рішення і **не** є відомо неповним (`capped` / `critical_pages` / `failed_pages` базу не чіпають — неповний запуск не може її занизити; `shortfall` — переписує). Тож справжнє падіння видаляється наступним запуском — жоден запуск не блокує чистку назавжди; без збереженого числа (перший запуск, витіснено з кешу) перевірки `shortfall` немає. `capped`, `critical_pages` і `failed_pages` перевіряються в кожному запуску заново (постійно зламана сторінка каталогу блокує чистку, доки її не полагодять — подія `warn` у журналі): постійно зламана сторінка однієї компанії (≤ 1% ключів) чистку не блокує — вакансії цієї компанії видаляються як застарілі.
 
 ## Що відбувається з порожньою сторінкою
 
@@ -254,7 +287,7 @@ last_page[:boundary] = [last_page[:boundary], page].compact.min
 ## Обробка помилок у воркерах
 
 ```
-DeadProxyError  → stats.dead!      → pool.drop(proxy)             → proxy = nil → page/vacancy back to queue → retry
+DeadProxyError  → stats.dead!      → pool.drop(proxy)             → proxy = nil → page/vacancy back to queue (discovers_pages?: PageDiscovery#attempt_failed) → retry
 BinaryError     → pool.release(proxy, ok: false) → page/vacancy back to queue → raise (curl не запускається — ретраї лише спалили б пул)
 StandardError   → stats.error!(e)  → pool.release(proxy, ok: false) → proxy = nil → page/vacancy back to queue → retry
 ```
@@ -275,7 +308,8 @@ StandardError   → stats.error!(e)  → pool.release(proxy, ok: false) → prox
 barrier.wait
 buffer.flush
 raise NoProxiesError if stop[0]
-stale = clean_old_vacancies(source, external_ids.uniq)
+skipped = discovery && deletion_skip_reason(source, discovery, active_ids.size)  # лише discovers_pages?
+stale = skipped ? 0 : clean_old_vacancies(source, external_ids.uniq)
 Vacancy::Operation::CountBySource.expire!
 total = with_db { source.vacancies.count }   # new_vacancies = total − count_before + stale
 ```
@@ -284,23 +318,24 @@ total = with_db { source.vacancies.count }   # new_vacancies = total − count_b
 
 `expire!` скидає кеш лічильників вакансій по джерелах (`Vacancy::Operation::CountBySource::CACHE_KEY`, TTL 5 хв; його читають віджет «всього вакансій» і MCP-тул `list_sources`) — інакше головна сторінка ще до 5 хвилин після синку показує числа попереднього запуску.
 
-## Phase 2: результат після кожної пачки
+## Phase 2: запис кожні `DESCRIPTION_FLUSH_SIZE` описів
 
 ```ruby
+descriptions = DescriptionBuffer.new(@db)
 loop do
   break if stop[0]
   vacancies_queue = with_db { ...WHERE id > last_id LIMIT VACANCY_FETCH_BATCH... }
   break if vacancies_queue.empty?
-  # ...DESCRIPTION_WORKERS файберів складають updates << {id:, description:, description_html:}, barrier.wait...
-  with_db do
-    bulk_update_descriptions(updates.to_a)            # один UPDATE … FROM (VALUES …)
-    Vacancy.where(id: updates.map { |r| r[:id] }).import
-  end if updates.any?
+  # ...DESCRIPTION_WORKERS файберів: descriptions.add([{id:, description:, description_html:}]),
+  #    descriptions.maybe_flush (UPDATE … FROM unnest + .import кожні DESCRIPTION_FLUSH_SIZE)...
+  barrier.wait
+ensure
+  descriptions.flush # залишок пачки
 end
 raise NoProxiesError if stop[0]
 ```
 
-Bulk-UPDATE і re-index в Elasticsearch робляться **по пачці** (а не по одній вакансії / не один раз у кінці) — заради обмеження пам'яті й мінімуму DB-раундтрипів.
+Bulk-UPDATE і re-index в Elasticsearch робляться **порціями** (а не по одній вакансії / не один раз у кінці) — заради мінімуму DB-раундтрипів і щоб зупинка запуску не губила отримані описи.
 
 ---
 
@@ -351,10 +386,12 @@ last_page[:counts].delete_if { |p, _| p < page }
 | Структура | Тип | Причина |
 |-----------|-----|---------|
 | `pages_queue` / `vacancies_queue` | `Array` | Файбери однопотокові — гонок немає |
+| `discovery` | `PageDiscovery` / `nil` | Лише `discovers_pages?`: `@seen` (`Set` ключів), `@held`, `@attempts`, `@failed`; файбери однопотокові |
 | `@pools[source.id]` | `ProxyPool` | Пул проксі джерела; стан (`@by_id`, `@idle`, `@known`, `@uses`, `@last_used_at`, лічильники раунду) — звичайні колекції, бо файбери однопотокові |
 | `@db` | `DbGateway` | Семафор(`DB_CONCURRENCY`) обмежує доступ до БД → невеликий пул конектів |
 | `buffer` | `VacancyBuffer` | Per-source RAM-буфер скрапнутих вакансій; плейн `Array` + `@flushing`, бо файбери однопотокові |
-| `external_ids` (Phase 1) / `updates` (Phase 2) | `Concurrent::Array` | `concat` / `<<` від N воркерів |
+| `external_ids` (Phase 1) | `Concurrent::Array` | `concat` від N воркерів |
+| `descriptions` (Phase 2) | `DescriptionBuffer` | RAM-буфер отриманих описів, той самий `Buffer`, що й `VacancyBuffer` |
 | `last_page` | `Hash` | Однопотоковий |
 | `scraped_pages` | `Set` | Сторінки, що повернули дані; однопотоковий доступ |
 | `stop` | `[false]` | Mutable ref — `stop[0] = true` видно всім воркерам |

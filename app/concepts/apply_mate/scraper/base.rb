@@ -14,6 +14,13 @@ class ApplyMate::Scraper::Base
   # status (see #via_proxy).
   PROXY_DEAD_STATUSES = [ 429, 502, 503, 504 ].freeze
 
+  # Default max_pages: pages (keys) one run may queue for a source.
+  MAX_PAGES = 2000
+
+  # What fetch_listing returns for a discovers_pages? source: the page's vacancy structs and
+  # the page keys it links to, which the sync fetches next (it deduplicates them).
+  Listing = Data.define(:vacancies, :pages)
+
   # Tags that carry no readable content (or execute code) — dropped from the
   # description HTML before it is stored. Everything else is kept verbatim so the
   # vacancy page can render the source's own paragraphs, lists and emphasis.
@@ -57,13 +64,35 @@ class ApplyMate::Scraper::Base
 
   # false (default): the listing is paginated — the sync calls fetch_listing(page: 1, 2, …)
   # until it has confirmed the last page (LAST_PAGE_CONFIRMATIONS empty hits, up to
-  # SyncVacancies::MAX_PAGES).
+  # max_pages).
   # true: the source's pages are read from the site at the start of every run — the sync
   # calls #list_pages once (one request) and then fetch_listing(page: key) once per key it
   # returned (e.g. one category feed each). An empty page is then just empty: no
-  # end-of-listing confirmations, no retries.
+  # end-of-listing confirmations, no retries. Every discovers_pages? source lists its pages.
   def self.lists_pages?
+    discovers_pages?
+  end
+
+  # true: the pages #list_pages returns are only where the walk starts — each page may link
+  # to more (a directory page to its companies and next directory pages, a company's first
+  # job page to its other job pages). fetch_listing then returns a Listing, and the sync
+  # queues its `pages`: each key once per run, at most max_pages in all.
+  def self.discovers_pages?
     false
+  end
+
+  # Is this page key one whose loss hides much of the site (a directory page leading to many
+  # others)? Only for discovers_pages?: when the sync gives such a key up, the run keeps its stale
+  # vacancies however few keys failed in all.
+  def self.critical_page?(_key)
+    false
+  end
+
+  # Upper bound on the pages (keys) one run fetches for this source — the sync's queue holds
+  # no more. Size it to the site with headroom; a discovers_pages? source that hits it keeps
+  # its stale vacancies for that run (the run cannot know what it missed).
+  def self.max_pages
+    MAX_PAGES
   end
 
   # Plain-text projection of a description's HTML. `description_html` is what the
@@ -76,6 +105,8 @@ class ApplyMate::Scraper::Base
     Html2Text.convert(html)
   end
 
+  # One page: its vacancy structs (nil or [] — the page is empty), or a Listing when
+  # discovers_pages? is true.
   def fetch_listing(page:)
     raise NotImplementedError
   end
@@ -85,7 +116,8 @@ class ApplyMate::Scraper::Base
   end
 
   # Page keys for fetch_listing(page:), read from the site — only when lists_pages? is true.
-  # Raises DeadProxyError when the response gives no keys (blocked page).
+  # Keys are opaque to the sync but must be values (eql?/hash by content): it deduplicates
+  # them. Raises DeadProxyError when the response gives no keys (blocked page).
   def list_pages
     raise NotImplementedError
   end

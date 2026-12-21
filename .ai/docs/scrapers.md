@@ -6,7 +6,7 @@ Scrapers live in `app/concepts/apply_mate/scraper/`. Each scraper inherits `Appl
 
 | Method | Purpose |
 |--------|---------|
-| `fetch_listing(page:)` | Makes **one** HTTP request for that page/offset. Returns array of vacancy structs, or `nil` when the page is empty. No per-vacancy HTTP calls. |
+| `fetch_listing(page:)` | Makes **one** HTTP request for that page/offset. Returns array of vacancy structs, or `nil` when the page is empty — or, for a `discovers_pages?` source, an `ApplyMate::Scraper::Base::Listing` (`vacancies`, `pages`). No per-vacancy HTTP calls. |
 | `fetch_description(url)` | Fetches a single vacancy's description and returns it as **HTML**. Called in the second async pass by `fetch_description_worker`. Only implemented by scrapers whose `fetches_description?` is `true`. |
 
 ### fetch_listing must stay pure
@@ -156,15 +156,19 @@ end
 ### Sources that list their own pages — `lists_pages?` / `list_pages`
 
 `Scraper.lists_pages?` switches how the sync walks a source. The default `false` means
-"paginate": pages `1..MAX_PAGES` are queued and the listing ends at a page confirmed empty
+"paginate": pages `1..max_pages` are queued and the listing ends at a page confirmed empty
 `LAST_PAGE_CONFIRMATIONS` times. `true` means the pages are read from the site at the start of
 every run: `SyncVacancies#listing_pages` calls the scraper's `list_pages` once (one proxied
 request; `DeadProxyError` → drop the proxy, retry on another; pool exhausted → `stop[0]` →
 `NoProxiesError`, nothing deleted), queues the keys it returned (`.uniq`), and
-calls `fetch_listing(page: key)` once per key. More than `MAX_LISTED_PAGES` (3000) keys fail the
+calls `fetch_listing(page: key)` once per key. More than `Scraper.max_pages` keys fail the
 source with `TooManyPagesError` before any page is read — the list is never cut, because the
 vacancies of unread pages would be deleted as stale. An empty page is then just empty — it is marked
-done, it does not end the listing and is not retried.
+done, it does not end the listing and is not retried. Keys are opaque to the sync but must be
+values (`eql?`/`hash` by content — strings, `Data`): it deduplicates them.
+
+`Scraper.max_pages` caps the keys one run queues for a source: `Base::MAX_PAGES` (2000) unless the
+scraper overrides it (Robota.ua: 3000 listed keys; Wellfound: 30 000 keys in all).
 
 **We Work Remotely** (`ApplyMate::Scraper::WeWorkRemotely`, ProxyMate site `we-work-remotely`)
 is one. Its category pages have no pagination, and each category's RSS feed
@@ -189,7 +193,7 @@ exactly one, ~40 in all, the largest ≈19 000): `list_pages` sends `FACETS_QUER
 (`publishedVacanciesFacets.branchesFacets` — live per-branch counts, summing exactly to the total)
 and returns one `"<branch id>:<page>"` key per search page of every branch with vacancies — the
 count plus `COUNT_SPARE_SHARE` (5 %) and `COUNT_SPARE_MIN` (5), capped at `MAX_BRANCH_PAGES`
-(800) — ≈1030 keys a run; spare pages come back empty. Branches, not cities or regions: the
+(800) — ≈1030 keys a run (bound: its `max_pages`, `RobotaUa::MAX_PAGES` = 3000); spare pages come back empty. Branches, not cities or regions: the
 `cityId` / `regionId` filters add the ~14 000 vacancies "published in every city" to each city and
 region, branches split the board without overlap. `FILTER` is the site's own filter with every
 switch off (military vacancies included). The description markup loses the empty `<head>` it opens
@@ -199,12 +203,68 @@ GraphQL error) is a `DeadProxyError`, and so is an empty search page whose own `
 the branch has vacancies at that offset (a throttled proxy — taken as empty, its vacancies would be
 deleted as stale); past `totalCount` a page is just empty.
 
+### Sources that discover their pages — `discovers_pages?` / `Listing`
+
+`Scraper.discovers_pages?` (`true` implies `lists_pages?` — Base's default `lists_pages?` returns
+it) is for a site whose full extent is only learnt while walking it. `list_pages` gives where the
+walk starts, and `fetch_listing` returns `ApplyMate::Scraper::Base::Listing.new(vacancies:, pages:)`:
+the page's vacancy structs and the keys it links to. The sync (`SyncVacancies::PageDiscovery`)
+queues each key at most once per run and at most `max_pages` in all, keeps idle workers alive
+while another worker still holds a key (it may add more), and gives a key up after
+`PageDiscovery::MAX_ATTEMPTS` (20) failed attempts (a failed key goes to the back of the queue). A run
+that dropped keys over the cap, gave up a key `Scraper.critical_page?(key)` calls critical (Wellfound:
+any `DirectoryPage`), gave up more than 1% of its keys, or collected 20% fewer vacancies than the previous run keeps its stale
+vacancies (`deletion_skipped` in `vacancy_sync_listing_finished`; `.ai/docs/sync_vacancies.md`).
+
+So a page that **should** carry data but does not — a block page, no page data, a changed
+structure — must raise `DeadProxyError`, never return an empty `Listing`: an empty answer is
+accepted as "nothing here" and that part of the site would silently drop out of the run.
+
+**Wellfound** (`ApplyMate::Scraper::Wellfound`, ProxyMate site `wellfound`) is one. Its pages are
+Next.js server renders: the data is the Apollo cache in `<script id="__NEXT_DATA__">`
+(`props.pageProps.apolloState.data`, entities keyed `Typename:id`, references `{"__ref": …}`),
+read with a regex + `JSON.parse` (no Nokogiri — ~16k pages a run on the Pi). Three levels, keys are
+`Data` values:
+
+| Key | URL | Gives |
+|---|---|---|
+| (`list_pages`) | `/browse/startups-hiring` | `DirectoryPage(letter, 1)` for every `/browse/startups-hiring/name/<letter>` link (a–z); none → `DeadProxyError` |
+| `DirectoryPage(letter, number)` | `/browse/startups-hiring/name/<letter>?page=N` | ROOT `talent.seoBrowseStartupsHiring({"firstLetter":…,"page":N})`: `totalPages` and ~200 `Startup` refs → `CompanyPage(slug, 1)` each + `DirectoryPage(letter, 2..totalPages)`. No such entry → `DeadProxyError`; no companies on an in-range page → `DeadProxyError`; `number > totalPages` (the letter shrank mid-run — Wellfound then fills the page with unrelated companies) → empty |
+| `CompanyPage(slug, number)` | `/company/<slug>/jobs?page=N` | ROOT `startup({"slug":…})` → the `jobListingsConnection` whose arguments carry `after` (the 20-per-page list; `totalPageCount`, `edges[].node` → `JobListing:<id>`) → vacancies + `CompanyPage(slug, 2..totalPageCount)`. No startup / no such connection → `DeadProxyError`. A page past the last one redirects to the last page: the rendered `query.page` ≠ the requested number → empty |
+
+The company page also carries a `jobListingsConnection({"first":10})` preview and other companies'
+related `JobListing`s in the same cache (a company without jobs still has 8 of them) — vacancies are
+taken **only** from the paginated connection's edges. Vacancy: `external_id` = JobListing `id`,
+`url` = `https://wellfound.com/jobs/<id>-<slug>`, `title`, `company_name` / `company_icon_url` from
+the page's `Startup` (`name`, `logoUrl`); no description (`fetches_description?` == `true` — the
+listing's `descriptionSnippet` is truncated). Wellfound's own 404 page (`pageProps.error.statusCode
+404` — the company or letter is gone) → empty.
+
+`fetch_description` reads the job page's JSON-LD `JobPosting` (`<script type="application/ld+json">`
+— the page has no `__NEXT_DATA__`): `description` is the employer's HTML (`content_html`), led by one
+`<p>` of location / `Remote (<applicantLocationRequirements>)` · employment type · `baseSalary`
+(`USD 130,000–210,000 / year`). Jobs Wellfound imports from big employers' career sites (Amazon,
+Cargill… — ~75% of the bank, Dec 2026) have **no** `JobPosting`: then the same HTML comes from the
+page's `#job-description`, led by the badges under the `<h1>` (`h1 + ul > li`, `|` dropped:
+`$143k – $194k · Seattle · 3 years of exp · Full Time`). Neither: a 404 or a `… | Wellfound` page →
+`nil` (the sync retries it at most `MAX_VACANCY_RETRIES`); anything else → `DeadProxyError`.
+
+Rate limiting: one IP gets HTTP 429 after ~120 requests at concurrency 8, answered with Wellfound's
+**"Security Check | Wellfound"** page — also seen with 403 (and could come with 200). Every request
+goes through `fetch_page`, which turns that page into `DeadProxyError` at any status. The GraphQL
+API (`/graphql`) is behind a Cloudflare managed challenge and accepts only the site's own persisted
+queries (`extensions.operationId`; a custom query → 400) — none of them returns full descriptions for
+more than one job, `/_next/data/…` answers 404, sitemaps hold no jobs, the
+role/location landing pages show ≤ 3 jobs per company and `/startups?page=N` stops at a ~10k-result
+window — the directory is the only path to every live job (~14k companies, ~16k pages a run,
+~60–70k jobs, Dec 2026).
+
 ## Adding a new scraper
 
 1. Create `app/concepts/apply_mate/scraper/my_site.rb` inheriting `ApplyMate::Scraper::Base`
 2. Add `'ApplyMate::Scraper::MySite'` to `Source::SCRAPERS` in `app/models/source.rb` (the admin source form select reads this constant)
 3. Create the `Source` row with `scraper: 'ApplyMate::Scraper::MySite'`
-4. Declare `proxy_site` (the ProxyMate site slug — required) and override as needed: `listing_url`, `fetches_description?`, `lists_pages?` + `list_pages` (`http_client_class` is `ImpersonateHttp` for everyone)
+4. Declare `proxy_site` (the ProxyMate site slug — required) and override as needed: `listing_url`, `fetches_description?`, `lists_pages?` + `list_pages`, `discovers_pages?` (+ `Listing` from `fetch_listing`), `max_pages` (`http_client_class` is `ImpersonateHttp` for everyone)
 
 See `.ai/docs/architecture.md`.
 
