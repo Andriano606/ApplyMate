@@ -94,7 +94,7 @@ both: name the frame a group and style what waits with `group-aria-busy/<name>:`
 
 ```slim
 = helpers.turbo_frame_tag 'vacancy-search', class: 'group/search' do
-  div class='transition-opacity group-aria-busy/search:opacity-40 group-aria-busy/search:delay-150'
+  div class='transition-opacity group-aria-busy/search:opacity-60 group-aria-busy/search:delay-150'
 ```
 
 `Vacancy::Component::List` is the example: skeleton cards (`Vacancy::Component::CardSkeleton`, same

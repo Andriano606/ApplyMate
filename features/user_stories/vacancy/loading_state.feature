@@ -1,6 +1,6 @@
 Feature: Loading state of the vacancy list
-  While a changed filter or another page is being fetched, the cards on screen turn into blurred
-  boxes under a spinner, and the search bar stays usable.
+  While a changed filter or another page is being fetched, skeleton cards cover the ones on
+  screen under a label with a spinner, and the search bar stays usable.
 
   Background:
     Given the OAuth user is "Andrii" with email "andrii@example.com"

@@ -1,6 +1,6 @@
 class Vacancy::Component::List < ApplyMate::Component::Base
   # Look of what is about to be replaced while the search frame loads (aria-busy).
-  STALE = 'transition-opacity duration-300 group-aria-busy/search:opacity-40 group-aria-busy/search:delay-150'
+  STALE = 'transition-opacity duration-300 group-aria-busy/search:opacity-60 group-aria-busy/search:delay-150'
 
   GRID = 'grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3'
   LOADING_LAYER = 'pointer-events-none invisible opacity-0 transition-all duration-300 ' \

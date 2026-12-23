@@ -19,15 +19,19 @@ Then('the search bar has {int} wanted and {int} unwanted tags') do |wanted, unwa
 end
 
 VACANCY_SPINNER = '[data-test-id="vacancy-results-spinner"]'.freeze
+VACANCY_SKELETONS = '[data-test-id="vacancy-skeletons"]'.freeze
 
 Then('the vacancy list is loading') do
   expect(page).to have_css('#vacancy-search[aria-busy="true"]')
   expect(page).to have_css(VACANCY_SPINNER, visible: :visible)
+  # An empty list has no cards to cover
+  expect(page).to have_css(VACANCY_SKELETONS, visible: :visible) if page.has_css?('[id^="vacancy_"]', wait: 0)
 end
 
 Then('the vacancy list is not loading') do
   expect(page).to have_no_css('#vacancy-search[aria-busy="true"]')
   expect(page).to have_no_css(VACANCY_SPINNER, visible: :visible)
+  expect(page).to have_no_css(VACANCY_SKELETONS, visible: :visible)
 end
 
 Then('the search tags take one row') do

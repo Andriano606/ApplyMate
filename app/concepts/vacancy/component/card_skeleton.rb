@@ -6,4 +6,5 @@
 class Vacancy::Component::CardSkeleton < ApplyMate::Component::Base
   BAR = 'block rounded-full bg-gray-200/80 dark:bg-gray-700'
   TEXT_LINES = %w[w-full w-11/12 w-full w-10/12 w-7/12].freeze
+  FOOTER_LINKS = %w[w-16 w-36].freeze
 end

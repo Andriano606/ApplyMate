@@ -18,7 +18,8 @@ const observer = new MutationObserver(() => {
         '[data-collapsible-tags-target="content"]',
       );
       if (content) showFirstRow(bar, content);
-      if (bar.nextSibling) parsed.add(bar);
+      // The input follows the tags, so once it is there they are complete
+      if (content?.nextSibling) parsed.add(bar);
     });
 });
 

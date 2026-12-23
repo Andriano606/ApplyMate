@@ -3,16 +3,17 @@
   ]
   .flex.items-center.gap-3.pt-4.px-5
     .h-10.w-10.shrink-0.rounded-lg.bg-gray-200.dark:bg-gray-700
-    .flex.flex-1.flex-col.gap-2.5
+    .flex.min-h-12.flex-1.flex-col.justify-between.pt-1
       span.h-3.w-32 class=BAR
-      span.h-4.w-16 class=BAR
-  .flex.flex-1.flex-col.px-5.pt-5
+      span.h-5.w-16 class=BAR
+  .flex.flex-1.flex-col.px-5 class='pt-[15.5px]'
     span.h-5.w-3/4 class=BAR
-    .mt-6.flex.flex-col.gap-3
+    .flex.flex-col class='mt-[21px] gap-[12.75px]'
       - TEXT_LINES.each do |width|
-        span.h-2.5 class="#{BAR} #{width}"
-  .flex.gap-8.border-t.border-gray-200.dark:border-gray-700.px-5.py-4
-    span.h-3.w-16 class=BAR
-    span.h-3.w-36 class=BAR
+        span class="#{BAR} h-2.5 #{width}"
+  .flex.border-t.border-gray-200.dark:border-gray-700
+    - FOOTER_LINKS.each do |width|
+      .flex.items-center.border-gray-200.dark:border-gray-700.px-5.py-3.not-last:border-r class='h-[43.5px]'
+        span.h-3 class="#{BAR} #{width}"
   div(class=[ 'absolute inset-y-0 -left-full w-full bg-linear-to-r from-transparent via-white/70 to-transparent',
               'dark:via-white/5 group-aria-busy/search:animate-shimmer motion-reduce:hidden' ])
