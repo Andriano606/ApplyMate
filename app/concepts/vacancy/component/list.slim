@@ -1,28 +1,18 @@
 / Loading state (the #vacancy-search frame is aria-busy): skeleton cards fade in over the old
-/ ones, which lie in the same grid, and a small label with a spinner sits on the top edge of the
-/ grid and sticks under the navbar on scroll.
-/ It starts after a short delay, so an answer from the cache does not flash.
-.relative data-test-id='vacancy-results'
-  .relative.max-w-7xl.mx-auto.py-4 class='group-aria-busy/search:pointer-events-none'
-    - if @vacancies.any?
-      div class=GRID
-        - @vacancies.each do |vacancy|
-          = render Vacancy::Component::Card.new(vacancy:)
-      .absolute.inset-x-0.top-4 class="#{GRID} #{LOADING_LAYER}" aria-hidden='true' data-test-id='vacancy-skeletons'
-        = skeletons
-    - else
-      p.text-gray-500.dark:text-gray-400.text-center.py-12 class=STALE = I18n.t('home.index.no_vacancy')
+/ ones, which lie in the same grid. It starts after a short delay, so an answer from the cache
+/ does not flash.
+.relative.max-w-7xl.mx-auto.py-4 class='group-aria-busy/search:pointer-events-none'
+  - if @vacancies.any?
+    div class=GRID
+      - @vacancies.each do |vacancy|
+        = render Vacancy::Component::Card.new(vacancy:)
+    .absolute.inset-x-0.top-4 class="#{GRID} #{LOADING_LAYER}" aria-hidden='true' data-test-id='vacancy-skeletons'
+      = skeletons
+  - else
+    p.text-gray-500.dark:text-gray-400.text-center.py-12 class=STALE = I18n.t('home.index.no_vacancy')
 
-  - if paginate?
-    div class="#{STALE} group-aria-busy/search:pointer-events-none"
-      = helpers.will_paginate pager_pages, \
-          renderer: ApplyMate::Component::Table::PaginationRenderer, \
-          page_url: method(:page_url)
-
-  .absolute.inset-0.z-10.text-center class=LOADING_LAYER
-    .sticky.inline-flex.items-center.gap-2.5.rounded-full.py-2.pl-3.pr-4.text-sm.font-medium.shadow-lg.ring-1 [
-        class='top-20 bg-white text-gray-700 ring-black/5 dark:bg-gray-700 dark:text-gray-100 dark:ring-white/10'
-        role='status' data-test-id='vacancy-results-spinner']
-      span.inline-block.h-5.w-5.animate-spin.rounded-full.border-gray-200.border-t-indigo-600 [
-          class='border-[3px] dark:border-gray-500 dark:border-t-indigo-400' aria-hidden='true']
-      = I18n.t('vacancy.search.loading')
+- if paginate?
+  div class="#{STALE} group-aria-busy/search:pointer-events-none"
+    = helpers.will_paginate pager_pages, \
+        renderer: ApplyMate::Component::Table::PaginationRenderer, \
+        page_url: method(:page_url)

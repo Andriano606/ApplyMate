@@ -434,7 +434,6 @@ en:
       grouped_or: "(OR)"
       include_label: What are you looking for? (e.g. embedded and stm32 and (remote
         or hybrid))
-      loading: Updating vacancies…
       or: OR
       results_count:
         few: Found %{count} vacancies

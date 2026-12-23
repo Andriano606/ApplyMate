@@ -75,7 +75,7 @@ Given 16 vacancies exist                  # of the last Source; refresh the inde
 Given the vacancy search is held back     # every search waits in the server until the next step;
                                           # "the next vacancy search …" holds only one
 When the vacancy search is let through
-Then the vacancy list is loading          # frame aria-busy + visible spinner; also "is not loading"
+Then the vacancy list is loading          # frame aria-busy + skeleton cards; also "is not loading"
 Then the address is "/vacancies"          # path only; wait for it before going back
 Given the main script never loads         # the page as first painted, before application.js
 When I go back                            # the browser's Back; Turbo restores its snapshot

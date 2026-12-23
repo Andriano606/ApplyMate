@@ -98,7 +98,7 @@ both: name the frame a group and style what waits with `group-aria-busy/<name>:`
 ```
 
 `Vacancy::Component::List` is the example: skeleton cards (`Vacancy::Component::CardSkeleton`, same
-layout as the card — change them together) fade in over the old ones under a small spinner label,
+layout as the card — change them together) fade in over the old ones,
 and the search bar stays usable. Keep the short delay, so an answer from the cache does not flash.
 
 ## Address-bar sync (`data-turbo-form-history-value`)
