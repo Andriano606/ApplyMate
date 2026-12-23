@@ -29,3 +29,8 @@ Then('the vacancy list is not loading') do
   expect(page).to have_no_css('#vacancy-search[aria-busy="true"]')
   expect(page).to have_no_css(VACANCY_SPINNER, visible: :visible)
 end
+
+Then('the search tags take one row') do
+  height = find('[data-collapsible-tags-target="content"]').native.rect.height
+  expect(height).to be_between(20, 45)
+end

@@ -1,11 +1,22 @@
 import path from 'path';
 import fs from 'fs';
 
-const config = {
-  sourcemap: 'external',
-  entrypoints: ['app/javascript/application.ts'],
-  outdir: path.join(process.cwd(), 'app/assets/builds'),
-};
+const outdir = path.join(process.cwd(), 'app/assets/builds');
+
+const configs = [
+  {
+    sourcemap: 'external',
+    entrypoints: ['app/javascript/application.ts'],
+    outdir,
+  },
+  // Loaded as a classic blocking script, so it must not leak globals
+  {
+    entrypoints: ['app/javascript/first_paint.ts'],
+    outdir,
+    format: 'iife',
+    minify: true,
+  },
+];
 
 const build = async (config) => {
   const result = await Bun.build(config);
@@ -23,8 +34,10 @@ const build = async (config) => {
   }
 };
 
+const buildAll = () => Promise.all(configs.map(build));
+
 (async () => {
-  await build(config);
+  await buildAll();
 
   if (process.argv.includes('--watch')) {
     fs.watch(
@@ -32,7 +45,7 @@ const build = async (config) => {
       { recursive: true },
       (eventType, filename) => {
         console.log(`File changed: ${filename}. Rebuilding...`);
-        build(config);
+        buildAll();
       },
     );
   } else {

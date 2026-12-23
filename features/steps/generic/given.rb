@@ -79,3 +79,12 @@ Given('the OAuth user is {string} with email {string}') do |name, email|
     }
   )
 end
+
+# What the page looks like until application.js has loaded.
+Given('the main script never loads') do
+  page.driver.browser.execute_cdp('Network.enable')
+  page.driver.browser.execute_cdp('Network.setBlockedURLs', urls: [ '*/assets/application*.js' ])
+  @scripts_blocked = true
+end
+
+After { page.driver.browser.execute_cdp('Network.setBlockedURLs', urls: []) if @scripts_blocked }

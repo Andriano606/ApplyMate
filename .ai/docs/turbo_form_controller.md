@@ -94,11 +94,12 @@ both: name the frame a group and style what waits with `group-aria-busy/<name>:`
 
 ```slim
 = helpers.turbo_frame_tag 'vacancy-search', class: 'group/search' do
-  div class='transition group-aria-busy/search:blur-sm group-aria-busy/search:delay-150'
+  div class='transition-opacity group-aria-busy/search:opacity-40 group-aria-busy/search:delay-150'
 ```
 
-`Vacancy::Component::List` is the example: empty blurred cards under a spinner, the search bar
-untouched. Keep the short delay, so an answer from the cache does not flash.
+`Vacancy::Component::List` is the example: skeleton cards (`Vacancy::Component::CardSkeleton`, same
+layout as the card — change them together) fade in over the old ones under a small spinner label,
+and the search bar stays usable. Keep the short delay, so an answer from the cache does not flash.
 
 ## Address-bar sync (`data-turbo-form-history-value`)
 

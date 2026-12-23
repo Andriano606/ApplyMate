@@ -320,3 +320,19 @@ end
   h3.text-sm.font-medium.text-gray-900.dark:text-gray-100
     = @widget.name
 ```
+
+## First paint: nothing may move once it is visible
+
+`application.js` is a deferred module of over a megabyte: it runs after the page is already on
+screen. Layout that only a Stimulus controller applies in `connect()` is therefore painted wrong
+first and then jumps. In order of preference:
+
+1. Render the initial state on the server.
+2. Give pictures `width`/`height` (Active Storage keeps them in `blob.metadata`), as
+   `Vacancy::Component::TotalVacancies` does for the source logos.
+3. If the state depends on a measurement (how many tags fit in one row), do it in
+   `app/javascript/first_paint.ts` — a separate bundle of about 1 KB, loaded in `<head>` as a
+   classic blocking script. It shares the measurement with the controller
+   (`util/first_row.ts`) so that both get the same result. No libraries in it.
+
+A scenario proves it with `Given the main script never loads`.

@@ -20,7 +20,7 @@
           - if item.source.logo.attached?
             = helpers.image_tag(item.source.logo, \
                 class: 'h-5 w-auto max-w-16 shrink-0 object-contain rounded', \
-                alt: item.source.name)
+                alt: item.source.name, **logo_dimensions(item.source))
           span.text-sm.font-medium.text-gray-700.dark:text-gray-300 = item.source.name
           span.inline-flex.items-center.justify-center.rounded-full.bg-indigo-100.dark:bg-indigo-900 (
             class="text-indigo-700 dark:text-indigo-300 text-xs font-bold px-2 py-0.5 min-w-[1.5rem]"

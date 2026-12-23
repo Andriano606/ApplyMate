@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { showFirstRow } from '../util/first_row';
 
 // Attributes this controller owns. The search frame re-renders by morphing, and the
 // server-rendered markup has none of them, so the morph must not strip them.
@@ -8,16 +9,12 @@ const OWNED_ATTRIBUTES = new Set([
   'style',
 ]);
 
-// Room under the first row for the bottom padding and border of an AND/OR group box.
-const ROW_PADDING_PX = 5;
-
 /**
  * Shows only the first row of a search pill input's tags and a "show all / collapse"
  * toggle while there is more than one row. The element carries the state as
  * `data-expanded` / `data-overflowing`; the template reads them through Tailwind
- * `group-data-*` variants. Rows are measured on the pills themselves — tags, op
- * toggles and parentheses — looking through the AND/OR group boxes
- * (`data-tags-group`), which span several rows.
+ * `group-data-*` variants. On a full page load first_paint.ts has already cut the row
+ * before this controller connects.
  */
 export default class extends Controller<HTMLElement> {
   static targets = ['content'];
@@ -79,45 +76,8 @@ export default class extends Controller<HTMLElement> {
       return;
     }
 
-    const content = this.contentTarget;
-    const firstRowHeight = this.#firstRowHeight();
-    const collapsed =
-      firstRowHeight !== null && !this.element.hasAttribute('data-expanded');
-
-    content.style.maxHeight = collapsed ? `${firstRowHeight}px` : '';
-    content.style.overflow = collapsed ? 'hidden' : '';
-    this.element.toggleAttribute('data-overflowing', firstRowHeight !== null);
+    showFirstRow(this.element, this.contentTarget);
   };
-
-  // Height that shows the first row whole and nothing of the second; null when there
-  // is only one row.
-  #firstRowHeight(): number | null {
-    const rects = Array.from(
-      this.contentTarget.querySelectorAll<HTMLElement>(
-        ':scope > :not([data-tags-group]), [data-tags-group] > :not([data-tags-group])',
-      ),
-    )
-      .map((pill) => pill.getBoundingClientRect())
-      .filter((rect) => rect.height > 0);
-    if (rects.length === 0) return null;
-
-    const firstRowEnd = Math.min(...rects.map((rect) => rect.bottom));
-    const secondRow = rects.filter((rect) => rect.top >= firstRowEnd);
-    if (secondRow.length === 0) return null;
-
-    const firstRowBottom = Math.max(
-      ...rects
-        .filter((rect) => rect.top < firstRowEnd)
-        .map((rect) => rect.bottom),
-    );
-    const secondRowTop = Math.min(...secondRow.map((rect) => rect.top));
-    const top = this.contentTarget.getBoundingClientRect().top;
-
-    // A little below the row, for the group boxes' padding and border, but above the next row.
-    return Math.ceil(
-      Math.min(firstRowBottom + ROW_PADDING_PX, secondRowTop) - top,
-    );
-  }
 
   #keepState = (event: Event): void => {
     const { attributeName } = (event as CustomEvent).detail ?? {};

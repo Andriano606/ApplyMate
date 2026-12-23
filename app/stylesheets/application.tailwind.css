@@ -103,6 +103,13 @@
 @theme {
   --animate-slide-in: slide-in 0.3s ease-out;
   --animate-slide-out: slide-out 0.3s ease-in forwards;
+  --animate-shimmer: shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(200%);
+  }
 }
 
 @keyframes slide-in {

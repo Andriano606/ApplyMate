@@ -12,7 +12,7 @@
     / ── Controls row ─────────────────────────────────────────────
     .flex.items-center.justify-between.mt-2.px-1.min-w-0.gap-4
       - if @count
-        p.text-sm.font-medium.text-gray-500.dark:text-gray-400.whitespace-nowrap
+        p.text-sm.font-medium.text-gray-500.dark:text-gray-400.whitespace-nowrap class=Vacancy::Component::List::STALE
           = I18n.t('vacancy.search.results_count', count: @count)
 
       .flex.items-center.gap-2.flex-wrap.justify-end.ml-auto

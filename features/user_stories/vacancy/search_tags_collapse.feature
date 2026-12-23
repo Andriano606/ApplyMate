@@ -20,6 +20,14 @@ Feature: Collapsing a long search filter
     When I click on "Згорнути"
     Then I see button "Показати всі (40)"
 
+  # The page is painted before application.js has loaded; a bar that is cut only then jumps.
+  Scenario: A long filter is already collapsed when the page is first painted
+    Given the saved filter "Long" is the default of its user
+    And the main script never loads
+    When I visit the home page
+    Then I see button "Показати всі (40)"
+    And the search tags take one row
+
   Scenario: A short filter has no toggle
     When I visit the Vacancy index page
     And I click on "Short"

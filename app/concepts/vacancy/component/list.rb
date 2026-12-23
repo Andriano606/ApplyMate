@@ -1,10 +1,10 @@
 class Vacancy::Component::List < ApplyMate::Component::Base
-  # While the search frame loads (see the template): LOADING blurs the element itself,
-  # CARDS_LOADING what is inside each card of the grid, leaving the empty boxes in place.
-  LOADING = 'transition duration-200 group-aria-busy/search:pointer-events-none group-aria-busy/search:blur-sm ' \
-            'group-aria-busy/search:opacity-40 group-aria-busy/search:delay-150'
-  CARDS_LOADING = '*:*:transition *:*:duration-200 group-aria-busy/search:*:*:blur-md ' \
-                  'group-aria-busy/search:*:*:opacity-40 group-aria-busy/search:*:*:delay-150'
+  # Look of what is about to be replaced while the search frame loads (aria-busy).
+  STALE = 'transition-opacity duration-300 group-aria-busy/search:opacity-40 group-aria-busy/search:delay-150'
+
+  GRID = 'grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3'
+  LOADING_LAYER = 'pointer-events-none invisible opacity-0 transition-all duration-300 ' \
+                  'group-aria-busy/search:visible group-aria-busy/search:opacity-100 group-aria-busy/search:delay-150'
 
   def initialize(vacancies:, search_params: {})
     @vacancies = vacancies
@@ -12,6 +12,11 @@ class Vacancy::Component::List < ApplyMate::Component::Base
   end
 
   private
+
+  # One per card on screen, so the layer covers the grid exactly.
+  def skeletons
+    safe_join([ render(Vacancy::Component::CardSkeleton.new) ] * @vacancies.size)
+  end
 
   def paginate?
     @vacancies.respond_to?(:total_pages) && pager_pages.total_pages > 1

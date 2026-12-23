@@ -1,0 +1,18 @@
+.relative.overflow-hidden.bg-white.dark:bg-gray-800.rounded-xl.border.border-gray-200.flex.flex-col.h-80 [
+  class='dark:border-gray-700'
+  ]
+  .flex.items-center.gap-3.pt-4.px-5
+    .h-10.w-10.shrink-0.rounded-lg.bg-gray-200.dark:bg-gray-700
+    .flex.flex-1.flex-col.gap-2.5
+      span.h-3.w-32 class=BAR
+      span.h-4.w-16 class=BAR
+  .flex.flex-1.flex-col.px-5.pt-5
+    span.h-5.w-3/4 class=BAR
+    .mt-6.flex.flex-col.gap-3
+      - TEXT_LINES.each do |width|
+        span.h-2.5 class="#{BAR} #{width}"
+  .flex.gap-8.border-t.border-gray-200.dark:border-gray-700.px-5.py-4
+    span.h-3.w-16 class=BAR
+    span.h-3.w-36 class=BAR
+  div(class=[ 'absolute inset-y-0 -left-full w-full bg-linear-to-r from-transparent via-white/70 to-transparent',
+              'dark:via-white/5 group-aria-busy/search:animate-shimmer motion-reduce:hidden' ])

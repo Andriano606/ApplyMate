@@ -10,6 +10,11 @@ class Vacancy::Component::TotalVacancies < ApplyMate::Component::Base
     end
   end
 
+  # The width follows from the picture's proportions: without them the row moves when it loads.
+  def logo_dimensions(source)
+    source.logo.blob.metadata.symbolize_keys.slice(:width, :height)
+  end
+
   def total_count
     total_vacancies.sum(&:count)
   end
