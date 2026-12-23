@@ -33,10 +33,11 @@ class SavedFilter::Component::Actions < ApplyMate::Component::Base
   end
 
   def new_saved_filter_path
-    helpers.new_saved_filter_path(**current_state_params)
+    helpers.new_saved_filter_path(Vacancy::SearchState.query(**current_state_params))
   end
 
-  # Saves straight away — no modal, the name is already known
+  # Saves straight away — no modal, the name is already known. Turbo sends a PATCH link's params
+  # in the request body, so their length does not matter.
   def save_into_saved_filter_path
     helpers.saved_filter_path(@saved_filter, **current_state_params)
   end

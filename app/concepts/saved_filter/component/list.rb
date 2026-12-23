@@ -41,9 +41,9 @@ class SavedFilter::Component::List < ApplyMate::Component::Base
 
   # saved_filter_id lets the operation remember the clicked preset as the user's default
   def apply_saved_filter_path(saved_filter)
-    helpers.vacancies_path(saved_filter_id: saved_filter.hashid,
-                           include_tags: saved_filter.include_tags,
-                           include_ops:  saved_filter.include_ops,
-                           exclude_tags: saved_filter.exclude_tags)
+    helpers.vacancies_path(Vacancy::SearchState.query(include_tags: saved_filter.include_tags,
+                                                      include_ops:  saved_filter.include_ops,
+                                                      exclude_tags: saved_filter.exclude_tags,
+                                                      saved_filter_id: saved_filter.hashid))
   end
 end

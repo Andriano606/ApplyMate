@@ -1,12 +1,18 @@
 class Vacancy::Component::List < ApplyMate::Component::Base
-  def initialize(vacancies:)
+  def initialize(vacancies:, search_params: {})
     @vacancies = vacancies
+    @search_params = search_params
   end
 
   private
 
   def paginate?
     @vacancies.respond_to?(:total_pages) && pager_pages.total_pages > 1
+  end
+
+  # Built from the state on screen, not from the request: a posted search has no query to copy.
+  def page_url(page)
+    helpers.vacancies_path(**@search_params, page:)
   end
 
   # What the pager links to: the vacancies' pages up to the deepest one Elasticsearch can

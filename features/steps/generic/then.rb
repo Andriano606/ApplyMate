@@ -35,6 +35,10 @@ Then('I see link {string}') do |text|
   expect(page).to have_link(text)
 end
 
+Then('I do not see link {string}') do |text|
+  expect(page).to have_no_link(text)
+end
+
 # Check if modal is visible or not
 # Examples:
 #   Then I should see the modal

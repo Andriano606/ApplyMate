@@ -9,3 +9,7 @@ end
 Then('the preset {string} shows {string}') do |name, text|
   within_preset(name) { expect(page).to have_text(text) }
 end
+
+Then('the saved filter {string} has {int} unwanted tags') do |name, count|
+  wait_for { SavedFilter.find_by!(name:).exclude_tags.size }.to eq(count)
+end

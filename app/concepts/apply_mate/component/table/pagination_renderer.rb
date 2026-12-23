@@ -28,6 +28,11 @@ class ApplyMate::Component::Table::PaginationRenderer < WillPaginate::ActionView
     tag(:nav, html, container_attributes)
   end
 
+  # page_url: builds a page's address when the current request's query is not the page's state
+  def url(page)
+    @options[:page_url] ? @options[:page_url].call(page) : super
+  end
+
   private
 
   def mobile_html

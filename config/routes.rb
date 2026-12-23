@@ -33,6 +33,9 @@ Rails.application.routes.draw do
   end
 
   resources :vacancies, only: [ :index, :show ]
+  # The search bar posts its state: a filter of hundreds of tags does not fit into a URL. Keep it
+  # below the resource, or url_for(action: 'index') would answer with this POST-only address.
+  post 'vacancies/search', to: 'vacancies#index', as: :search_vacancies
   resources :saved_filters, only: [ :new, :create, :edit, :update, :destroy ]
   resources :feedbacks, only: [ :index, :new, :create, :edit, :update, :destroy ] do
     resources :replies, only: [ :create ], controller: 'feedback_replies'

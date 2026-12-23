@@ -37,8 +37,12 @@ export async function railsFetch(
 function contentType(headers: Headers, body: any) {
   if (headers.has('Content-Type')) {
     return null; // Don't override existing Content-Type
-  } else if (body == null || body instanceof window.FormData) {
-    return undefined;
+  } else if (
+    body == null ||
+    body instanceof window.FormData ||
+    body instanceof URLSearchParams
+  ) {
+    return undefined; // the browser sets it from the body
   } else if (body instanceof window.File) {
     return body.type;
   }

@@ -183,6 +183,11 @@ Then the vacancy description contains no "script" element
 ### Saved filter pills
 
 ```gherkin
+Given the last User has a saved filter "Huge" with 76 wanted and 121 unwanted tags
+Given the saved filter "Huge" is the default of its user
+When I remove the search tag "php"        # the cross of that pill in the search bar
+Then the search bar has 76 wanted and 120 unwanted tags   # counts the hidden fields, collapsed pills included
+Then the saved filter "Huge" has 120 unwanted tags
 Then the preset "Backend" shows "2"       # scoped to that pill only (name + current count)
 ```
 

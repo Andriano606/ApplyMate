@@ -4,6 +4,7 @@ class Vacancy::Operation::Index < ApplyMate::Operation::Base
   def perform!(params:, current_user:, **)
     authorize! Vacancy.new, :index?
 
+    params = Vacancy::SearchState.unpack!(params)
     params = normalize_include_params(params)
     params = normalize_exclude_params(params)
 

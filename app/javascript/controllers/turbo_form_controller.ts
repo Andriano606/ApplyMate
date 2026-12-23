@@ -2,11 +2,16 @@ import { Controller } from '@hotwired/stimulus';
 import { turboFetch } from '../util/turbo_fetch';
 
 export default class extends Controller {
-  static values = { url: String, history: Boolean };
+  static values = {
+    url: String,
+    history: Boolean,
+    method: { type: String, default: 'get' },
+  };
 
   declare hasUrlValue: boolean;
   declare urlValue: string;
   declare historyValue: boolean;
+  declare methodValue: string;
   #formGetAction!: string;
   #activeRequest: AbortController | null = null;
 
@@ -115,20 +120,25 @@ export default class extends Controller {
       }
     });
 
-    const url = `${basePath}?${params.toString()}`;
+    // A form too big for a URL opts into POST: the same params, sent in the body.
+    const post = this.methodValue === 'post';
+    const url = post ? basePath : `${basePath}?${params.toString()}`;
 
     this.#activeRequest = new AbortController();
 
     const turboFrame = form.closest('turbo-frame') as Element;
 
     try {
-      const ok = await turboFetch(url, turboFrame, {
+      const response = await turboFetch(url, turboFrame, {
         signal: this.#activeRequest.signal,
+        ...(post && { method: 'POST', body: params }),
       });
       // Keep the address bar reproducing the rendered state (opt-in), so a hard
       // reload or a turbo refresh after a save re-renders exactly this state.
-      if (ok && this.historyValue) {
-        window.history.replaceState(window.history.state, '', url);
+      // A posted form has no address of its own — the server names it in Content-Location.
+      const address = post ? response?.headers.get('Content-Location') : url;
+      if (response && address && this.historyValue) {
+        window.history.replaceState(window.history.state, '', address);
       }
     } catch (error) {
       // Don't log errors for aborted requests

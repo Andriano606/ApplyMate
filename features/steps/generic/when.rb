@@ -142,3 +142,7 @@ When(/^I click the (edit|delete) button for "([^"]*)" in the table$/) do |action
     row.find("a[data-test-id=\"edit-button\"]").click
   end
 end
+
+When('I reload the page') do
+  page.refresh
+end

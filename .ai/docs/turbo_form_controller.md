@@ -78,19 +78,33 @@ If the re-render target differs from the form action (e.g. a search endpoint):
     html: { data: { controller: 'turbo-form', 'turbo-form-url-value': helpers.new_widget_path } } do |f|
 ```
 
+## Forms too big for a URL (`data-turbo-form-method-value="post"`)
+
+Puma answers **400** to a query string over 10 KB, so a form whose state can grow (the vacancy
+search bar: hundreds of tags) sets `'turbo-form-method-value': 'post'`. `update` then sends the
+same params in a POST body to `data-turbo-form-url-value`, which needs a POST route to the
+rendering action (`POST /vacancies/search` → `vacancies#index`). The default is `get`.
+
 ## Address-bar sync (`data-turbo-form-history-value`)
 
 Opt-in. When set to `true` on the form, every successful `update` calls
 `history.replaceState` with the exact URL it just fetched, so the address bar
-keeps reproducing the on-screen state:
+keeps reproducing the on-screen state. A posted form has no such URL: the server names it in the
+`Content-Location` response header (`VacanciesController#index`), and without the header the
+address bar stays as it was.
 
 ```slim
 = helpers.simple_form_for :vacancy_search, url: helpers.vacancies_path, method: :get,
-    html: { data: { controller: 'turbo-form', 'turbo-form-url-value': helpers.vacancies_path,
-                    'turbo-form-history-value': true } } do |f|
+    html: { data: { controller: 'turbo-form', 'turbo-form-url-value': helpers.search_vacancies_path,
+                    'turbo-form-method-value': 'post', 'turbo-form-history-value': true } } do |f|
 ```
 
-Enable it **only** for forms whose GET request *is* the page's canonical URL
+`Vacancy::SearchState` keeps that address short: `.query(...)` gives plain params for a small
+state and one deflated `packed_search` param above `MAX_PLAIN_BYTES`; `.unpack!(params)` restores
+it. Build **every** link that carries the search state (pager, preset pills, "save as new") with
+`.query`, and call `.unpack!` first in the operation it leads to.
+
+Enable it **only** for forms whose state *is* the page's canonical URL
 (e.g. the vacancy search bar). It is what makes these work mid-edit:
 
 - **hard reload / share the link** — re-renders exactly the visible state;
