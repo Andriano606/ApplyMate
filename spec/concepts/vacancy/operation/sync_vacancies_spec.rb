@@ -762,6 +762,22 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
       expect(source_dou.vacancies.where.not(description_html: [ nil, '' ]).count).to eq(20)
     end
 
+    # A worker that kept its connection after a flush would hold it until the batch ends: a few
+    # such workers drain the pool, and the phase dies with ConnectionTimeoutError.
+    it 'holds no DB connection while a worker fetches a page, even after it has written descriptions' do
+      stub_const('Vacancy::Operation::SyncVacancies::DESCRIPTION_FLUSH_SIZE', 5)
+      held = []
+      allow_any_instance_of(ApplyMate::Client::ImpersonateHttp).to receive(:get)
+        .with(a_string_including('jobs.dou.ua/companies/')) do |_instance, _url|
+          held << ActiveRecord::Base.connection_pool.active_connection?.present?
+          ApplyMate::Client::ImpersonateHttp::Response.new(file_fixture("dou/list/details/#{held.size}.html").read, {}, 200)
+        end
+
+      operation.call
+
+      expect(held).to eq([ false ] * 20)
+    end
+
     context 'with descriptions_only: true (resuming a run stopped in Phase 2)' do
       let(:operation) { described_class.new(sources: [ source_dou, source_djinni ], descriptions_only: true) }
       let!(:source_djinni) { create(:source, name: 'Djinni', base_url: 'https://djinni.co', scraper: 'ApplyMate::Scraper::Djinni') }

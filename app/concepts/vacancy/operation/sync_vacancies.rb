@@ -47,7 +47,9 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
 
     def call(&block)
       @semaphore.acquire do
-        ActiveRecord::Base.connection_pool.with_connection(&block)
+        # Workers outlive the block: a permanent lease taken inside it (`Model.connection`) would
+        # keep the connection on the fiber until the fiber ends, draining the pool.
+        ActiveRecord::Base.connection_pool.with_connection(prevent_permanent_checkout: true, &block)
       end
     end
   end
@@ -532,11 +534,12 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
     # Postgres parses one statement instead of a new one per batch — and there is no
     # string-built SQL left for a future edit (or a static analyser) to get wrong.
     def bulk_update_descriptions(rows)
-      Vacancy.connection.exec_update(BULK_UPDATE_DESCRIPTIONS_SQL, 'bulk_update_descriptions', [
+      binds = [
         array_bind(rows.map { |r| r[:id] },               ActiveRecord::Type::BigInteger.new),
         array_bind(rows.map { |r| r[:description] },      ActiveRecord::Type::Text.new),
         array_bind(rows.map { |r| r[:description_html] }, ActiveRecord::Type::Text.new)
-      ])
+      ]
+      Vacancy.with_connection { |conn| conn.exec_update(BULK_UPDATE_DESCRIPTIONS_SQL, 'bulk_update_descriptions', binds) }
     end
 
     def array_bind(values, subtype)

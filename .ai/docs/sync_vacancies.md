@@ -116,13 +116,15 @@ succeeded_within:    21600                                        # додає �
 class DbGateway
   def call(&block)
     @semaphore.acquire do
-      ActiveRecord::Base.connection_pool.with_connection(&block)
+      ActiveRecord::Base.connection_pool.with_connection(prevent_permanent_checkout: true, &block)
     end
   end
 end
 ```
 
 Один екземпляр створюється в `perform!` і передається в `VacancyBuffer.new(@db, source)`; операційний `with_db` делегує в `@db.call`. У критичній секції одночасно щонайбільше `DB_CONCURRENCY` файберів → пул відкриває щонайбільше стільки фізичних конектів. Пул (а не строго 1) потрібен, щоб **повільний flush вакансій не блокував** швидкі читання/per-batch записи. Безпечно: джоба йде в окремому worker-процесі (не Puma), далеко під лімітом Postgres.
+
+**З'єднання повертається в пул після кожного блоку.** `Model.connection` / `lease_connection` всередині звичайного `with_connection` закріплює конекшен за файбером, доки той живий, — воркери живуть довше за блок, тож кілька файберів, що зробили flush, вичерпували пул (`ConnectionTimeoutError`; на staging — 8). Тому `DbGateway` передає `prevent_permanent_checkout: true`, а для сирого SQL беріть `Model.with_connection { |conn| … }`, не `Model.connection`.
 
 **Семафор не реентрантний.** Правила, щоб уникнути deadlock:
 - жоден `with_db`-блок не містить вкладений `with_db`;
