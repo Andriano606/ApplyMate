@@ -12,7 +12,7 @@ These are enforced boundaries, not guidelines. Violating them causes cross-layer
 | `ApplyMate::Client::ProxyMate` | JSON client of the ProxyMate API: proxy batches per site and session (`Batch` of `Proxy` / `Clearance`), sites, meta (curl-impersonate release/targets). Reports nothing back. Config: saved `ProxyMateSetting` (admin page `/admin/proxy_mate`), else ENV `PROXY_MATE_URL` / `PROXY_MATE_API_KEY` | `Net::HTTP` |
 | `ApplyMate::Scraper::*` | Source-specific parsing: `fetch_listing(page:)` (vacancy structs, or a `Listing` of vacancies + further page keys for a `discovers_pages?` source), optional `list_pages` / `fetch_description(url)`. Never builds its own client | a client passed to the constructor |
 | `Vacancy::Operation::SyncVacancies` | Drives the scrapers: in-memory proxy pool fed by ProxyMate (one session per run and source, per-proxy use limit per round, rounds when ProxyMate runs dry), fibers, pagination / listed / discovered page queues (`PageDiscovery`), upsert, stale-vacancy handling | scrapers, clients, `ApplyMate::Client::ProxyMate` |
-| `Vacancy::Operation::{Index,Search,...}` | Read side: Elasticsearch search over `Vacancy` | `Vacancy` (ES mappings) |
+| `Vacancy::Operation::{Index,Search,...}` | Read side: Elasticsearch search over `Vacancy`, cached until the next sync | `Vacancy` (ES mappings), `Vacancy::BankCache` |
 | `Mcp::Tool::*` / `Mcp::Operation::*` | MCP server at `/mcp`: tools are adapters, each runs one operation that reuses the read side | `Vacancy::Operation::Search`, `Feedback::Operation::*` |
 
 Details: `.ai/docs/scrapers.md`, `.ai/docs/sync_vacancies.md`, `.ai/docs/mcp.md`, `.ai/docs/async.md`.

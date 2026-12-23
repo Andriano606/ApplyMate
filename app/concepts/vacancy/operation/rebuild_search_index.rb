@@ -38,6 +38,9 @@ class Vacancy::Operation::RebuildSearchIndex < ApplyMate::Operation::Base
 
     log(event: 'vacancy_search_index_rebuilt', index:, documents: count)
     self.model = count
+  ensure
+    # Searches made during the copy back found only a part — also when a later step failed.
+    Vacancy::BankCache.expire!
   end
 
   private

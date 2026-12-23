@@ -36,7 +36,7 @@ official `mcp` gem. Read this before adding or changing an MCP tool.
 |------|-----------|-------|
 | `search_vacancies` | `Mcp::Operation::SearchVacancies` → `Vacancy::Operation::Search` | `query` (boolean expression, same parser as the search bar), `exclude`, `sources` (names or ids), `saved_filter_id`, `sort` (`newest`/`relevance`), `page`, `per_page` (≤ 100, default 20) |
 | `get_vacancies` | `Mcp::Operation::GetVacancies` | up to 20 ids, order kept, unknown ids in `missing_ids` |
-| `list_sources` | `Mcp::Operation::ListSources` | counts come from `Vacancy::Operation::CountBySource` (cached 5 min, expired by the sync) |
+| `list_sources` | `Mcp::Operation::ListSources` | counts come from `Vacancy::Operation::CountBySource` (kept in `Vacancy::BankCache` until the next sync) |
 | `list_saved_filters` | `Mcp::Operation::ListSavedFilters` | only the token user's filters |
 | `create_saved_filter` | `Mcp::Operation::CreateSavedFilter` | `name` + `include_tags` / `include_ops` / `exclude_tags`; wraps `SavedFilter::Operation::Create` (the web form), so the name is unique per user and the new filter becomes the user's `default_saved_filter` like on the web |
 | `update_saved_filter` | `Mcp::Operation::UpdateSavedFilter` | `id` + only the fields that change (omitted = kept, `[]` = cleared; new `include_tags` without `include_ops` get `and` between every tag); wraps `SavedFilter::Operation::Update` with the merged full state; also becomes the default filter |
@@ -85,7 +85,7 @@ kamal-proxy's 30s health check (a failure is logged at error level — until it 
 `sources` filter matches nothing), and every sync run re-imports each listed
 vacancy, so the field fills itself by the next daily sync. Until then `sources` returns only
 vacancies indexed since the deploy; to fill it at once, after deploying:
-`bin/kamal app exec -d staging "bin/rails runner 'Vacancy.import'"`.
+`bin/kamal app exec -d staging "bin/rails runner 'Vacancy.import; Vacancy::BankCache.expire!'"`.
 
 A changed field type or a removed field/subfield cannot be put in place (Elasticsearch rejects the
 first and ignores the second, so the initializer re-puts the mapping on every boot until fixed).
@@ -93,6 +93,9 @@ first and ignores the second, so the initializer re-puts the mapping on every bo
 index server-side with `_reindex` — copy to `<index>_rebuild`, recreate the index from the model's
 mapping, copy back, compare document counts, delete the copy. Run it on one host while no sync runs:
 `bin/kamal app exec -d staging -r web --primary --reuse "bin/rails elasticsearch:rebuild_vacancies"`.
+
+Search results are cached per exact query, page and sort until a sync changes the bank
+(`Vacancy::BankCache`, see `.ai/docs/sync_vacancies.md`), for the web and MCP alike.
 
 Pagination: `total_entries` is the real match count, but Elasticsearch serves at most
 `Vacancy::MAX_RESULT_WINDOW` (50 000) hits deep, so `total_pages` / `next_page` stop at

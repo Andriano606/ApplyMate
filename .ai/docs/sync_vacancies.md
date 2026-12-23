@@ -312,13 +312,19 @@ buffer.flush
 raise NoProxiesError if stop[0]
 skipped = discovery && deletion_skip_reason(source, discovery, active_ids.size)  # лише discovers_pages?
 stale = skipped ? 0 : clean_old_vacancies(source, external_ids.uniq)
-Vacancy::Operation::CountBySource.expire!
 total = with_db { source.vacancies.count }   # new_vacancies = total − count_before + stale
 ```
 
 `clean_old_vacancies` видаляє (через `with_db`) всі вакансії цього джерела, яких **не було** серед зібраних `external_ids`, і повертає їх кількість. Захищений від порожнього запуску: `return 0 if active_ids.empty?`. Кількість нових вакансій — це різниця `source.vacancies.count` до і після фази плюс видалені; вона точна, бо джерело пише лише один запуск (`limits_concurrency`).
 
-`expire!` скидає кеш лічильників вакансій по джерелах (`Vacancy::Operation::CountBySource::CACHE_KEY`, TTL 5 хв; його читають віджет «всього вакансій» і MCP-тул `list_sources`) — інакше головна сторінка ще до 5 хвилин після синку показує числа попереднього запуску.
+## Кеш банку: `Vacancy::BankCache`
+
+Усе, що порахувано з банку вакансій загалом, лежить у `Vacancy::BankCache` (solid_cache): сторінки результатів пошуку (`Vacancy::Operation::Search` — лише id і загальна кількість, самі вакансії щоразу читаються з БД), лічильники на збережених фільтрах (`SavedFilter::Operation::Counts`) і кількість по джерелах (`Vacancy::Operation::CountBySource` — віджет «всього вакансій» і MCP-тул `list_sources`). Дані змінює лише синк, тому запис живе до наступного `expire!`; `TTL` (1 доба) обмежує застарілість після запуску, який убили до скидання.
+
+- **Ключ містить версію**, що лежить у тому ж кеші; `expire!` замінює її — і всі старі записи стають недосяжними. Перед цим індекс Elasticsearch оновлюється (`refresh_index!`): інакше пошук у ту саму секунду записав би старий результат під новою версією.
+- **Хто скидає:** `sync_source_pipeline` — після лістингу джерела (`sync_source_listing`: описи тягнуться годинами, а нові вакансії вже є), після кожної пачки описів (`VACANCY_FETCH_BATCH`) і в `ensure` після всього джерела, бо фаза, що впала, теж устигла записати свої буфери; `RebuildSearchIndex` — після перебудови індексу, також невдалої; `Admin::Source::Operation::Destroy` — разом із джерелом зникають його вакансії; `WarmBankCache` job — ще раз перед прогрівом, якщо попередній запис версії не вдався. **Новий код, що пише вакансії, мусить викликати `expire!`**; після ручного `Vacancy.import` — теж.
+- **Прогрів:** `Vacancy::Job::SyncVacancies` після запуску (і невдалого) ставить `Vacancy::Job::WarmBankCache` — операція `WarmBankCache` відкриває головну для гостя і для кожного користувача з фільтром за замовчуванням (до `MAX_USERS`) тими самими операціями, що й сторінка, тож ключі збігаються. Великий фільтр рахується в Elasticsearch близько секунди — цю секунду платить job, а не перший відвідувач.
+- Помилка Elasticsearch не кешується. Фільтр, який Elasticsearch відхиляє назавжди (400), лишається без лічильника, решта — з числами.
 
 ## Phase 2: запис кожні `DESCRIPTION_FLUSH_SIZE` описів
 

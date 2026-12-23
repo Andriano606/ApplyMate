@@ -246,6 +246,42 @@ RSpec.describe Vacancy::Operation::Search, type: :operation do
     end
   end
 
+  describe "caching" do
+    include_context "with memory cache"
+
+    def search(**params)
+      described_class.call(params:, current_user: nil).model
+    end
+
+    it "asks Elasticsearch once per query and page until a sync changes the bank" do
+      expect(Vacancy).to receive(:search).exactly(3).times.and_call_original
+
+      2.times { expect(search(include_tags: [ "rails" ]).total_entries).to eq(2) }
+      search(include_tags: [ "python" ])
+
+      vacancy_frontend.__elasticsearch__.delete_document
+      Vacancy::BankCache.expire!
+
+      expect(search(include_tags: [ "rails" ]).map(&:id)).to eq([ vacancy_rails.id ])
+    end
+
+    it "keeps pages apart and drops a vacancy deleted from the database" do
+      search
+      expect(search(page: 2)).to be_empty
+
+      vacancy_python.delete
+      expect(search.map(&:id)).to eq([ vacancy_frontend.id, vacancy_rails.id ])
+    end
+
+    it "does not keep a failure" do
+      allow(Vacancy).to receive(:search).and_raise(StandardError, "down")
+      expect { search }.to raise_error(StandardError, "down")
+
+      allow(Vacancy).to receive(:search).and_call_original
+      expect(search.total_entries).to eq(3)
+    end
+  end
+
   # Options only trusted callers (the MCP search tool) pass — never read from request params.
   describe "keyword options" do
     def search(params: {}, current_user: nil, **options)

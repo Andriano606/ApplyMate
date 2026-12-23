@@ -71,6 +71,13 @@ refresh, and the default interval (1s) is too slow to rely on mid-scenario:
 
 ```gherkin
 Given the vacancy search index is refreshed
+Given 16 vacancies exist                  # of the last Source; refresh the index after it
+Given the vacancy search is held back     # every search waits in the server until the next step;
+                                          # "the next vacancy search …" holds only one
+When the vacancy search is let through
+Then the vacancy list is loading          # frame aria-busy + visible spinner; also "is not loading"
+Then the address is "/vacancies"          # path only; wait for it before going back
+When I go back                            # the browser's Back; Turbo restores its snapshot
 ```
 
 ### Feedback and MCP modal

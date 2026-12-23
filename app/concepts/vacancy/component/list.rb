@@ -1,4 +1,11 @@
 class Vacancy::Component::List < ApplyMate::Component::Base
+  # While the search frame loads (see the template): LOADING blurs the element itself,
+  # CARDS_LOADING what is inside each card of the grid, leaving the empty boxes in place.
+  LOADING = 'transition duration-200 group-aria-busy/search:pointer-events-none group-aria-busy/search:blur-sm ' \
+            'group-aria-busy/search:opacity-40 group-aria-busy/search:delay-150'
+  CARDS_LOADING = '*:*:transition *:*:duration-200 group-aria-busy/search:*:*:blur-md ' \
+                  'group-aria-busy/search:*:*:opacity-40 group-aria-busy/search:*:*:delay-150'
+
   def initialize(vacancies:, search_params: {})
     @vacancies = vacancies
     @search_params = search_params

@@ -9,3 +9,7 @@ When('I remove the search tag {string}') do |tag|
   find(%(input[type="checkbox"][name$="#{field[:name].delete_suffix('_tags[]')}_delete_tag[#{index}]"]), visible: :all)
     .execute_script('this.click()')
 end
+
+When('the vacancy search is let through') do
+  @search_gate.close
+end

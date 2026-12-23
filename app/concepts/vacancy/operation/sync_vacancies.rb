@@ -646,13 +646,22 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
   # A source's listing → description pipeline. A failure is already reported by the
   # phase's summary event; it is contained here so the other sources keep syncing.
   def sync_source_pipeline(source)
-    sync_source(source) unless @descriptions_only
+    sync_source_listing(source) unless @descriptions_only
     # Sources whose listing already carries the description (Djinni) have no second
     # pass — there is no detail page left to visit.
     fetch_description_for_source(source) if source.scraper.constantize.fetches_description?
     @synced << source.name
   rescue StandardError
     nil
+  ensure
+    # A failed phase has written vacancies too (buffers are flushed before it raises).
+    Vacancy::BankCache.expire!
+  end
+
+  # The description pass takes hours: the listing's new and deleted vacancies are shown before it.
+  def sync_source_listing(source)
+    sync_source(source)
+    Vacancy::BankCache.expire!
   end
 
   # Times one phase of a source and always emits its summary event — also when the
@@ -744,7 +753,6 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
       skipped = discovery && deletion_skip_reason(source, discovery, active_ids.size)
       summary[:deletion_skipped] = skipped if skipped
       stale = skipped ? 0 : clean_old_vacancies(source, active_ids)
-      Vacancy::Operation::CountBySource.expire!
 
       # Single writer per source (the job's limits_concurrency), so the row-count delta
       # is exact: total now = before + new − stale.
@@ -865,6 +873,7 @@ class Vacancy::Operation::SyncVacancies < ApplyMate::Operation::Base
           barrier.stop
           descriptions.flush
         end
+        Vacancy::BankCache.expire! # a batch of a slow source takes an hour or more
       end
 
       summary.merge!(missing: total, fetched: done[0], gave_up: skipped[0],

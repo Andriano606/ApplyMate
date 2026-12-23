@@ -18,5 +18,8 @@ class Vacancy::Job::SyncVacancies < ApplicationJob
   # descriptions_only: true — resume a run stopped while fetching descriptions (see the operation).
   def perform(descriptions_only: false)
     Vacancy::Operation::SyncVacancies.call(descriptions_only: descriptions_only)
+  ensure
+    # Failed runs empty the cache as well.
+    Vacancy::Job::WarmBankCache.perform_later
   end
 end

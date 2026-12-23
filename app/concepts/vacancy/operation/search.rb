@@ -4,6 +4,10 @@
 # for the include/exclude tags and ops semantics) and returns a WillPaginate
 # collection, newest-first by default.
 #
+# The ids and the total Elasticsearch answers with are kept in Vacancy::BankCache under the
+# whole search body; the vacancies themselves are read from the database every time, so a
+# deleted one never shows up.
+#
 # The keyword options are not taken from request params on purpose — only
 # trusted callers (the MCP search tool) set them:
 #   per_page       — page size, clamped to 1..MAX_PER_PAGE
@@ -42,10 +46,7 @@ class Vacancy::Operation::Search < ApplyMate::Operation::Base
     per_page = per_page.to_i.clamp(1, MAX_PER_PAGE)
     page     = params[:page].to_i.clamp(1, self.class.last_reachable_page(per_page))
 
-    raw = Vacancy.search(search_body(query, page, per_page, SORTS.fetch(sort.to_s, SORTS['newest']))).response
-
-    total = raw.dig('hits', 'total', 'value').to_i
-    ids   = raw['hits']['hits'].map { |h| h['_id'].to_i }
+    ids, total = hits(search_body(query, page, per_page, SORTS.fetch(sort.to_s, SORTS['newest'])))
     by_id = Vacancy.includes(:source).where(id: ids).index_by(&:id)
 
     self.model = WillPaginate::Collection.create(page, per_page, total) do |pager|
@@ -54,6 +55,13 @@ class Vacancy::Operation::Search < ApplyMate::Operation::Base
   end
 
   private
+
+  def hits(body)
+    Vacancy::BankCache.fetch('search', Digest::SHA256.hexdigest(body.to_json)) do
+      raw = Vacancy.search(body).response
+      [ raw['hits']['hits'].map { |h| h['_id'].to_i }, raw.dig('hits', 'total', 'value').to_i ]
+    end
+  end
 
   def search_body(query, page, per_page, sort)
     {

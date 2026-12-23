@@ -26,6 +26,7 @@ RSpec.describe Vacancy::Operation::RebuildSearchIndex, type: :operation do
   after { es.delete_index!(index: temp) if client.indices.exists?(index: temp) }
 
   it 'rebuilds the index with the current mapping, keeping every document and dropping the temporary copy' do
+    expect(Vacancy::BankCache).to receive(:expire!).once
     expect(described_class.call.model).to eq(3)
 
     title = client.indices.get_mapping(index:).dig(index, 'mappings', 'properties', 'title')

@@ -146,3 +146,7 @@ end
 When('I reload the page') do
   page.refresh
 end
+
+When('I go back') do
+  page.go_back
+end

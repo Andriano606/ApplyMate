@@ -30,6 +30,7 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
     without_partial_double_verification do
       allow_any_instance_of(ActiveRecord::Relation).to receive(:import)
     end
+    allow(Vacancy.__elasticsearch__).to receive(:refresh_index!)
     # Stub sleep to avoid real delays in tests
     allow_any_instance_of(ApplyMate::Scraper::Djinni).to receive(:sleep)
     allow_any_instance_of(ApplyMate::Scraper::Dou).to receive(:sleep)
@@ -59,13 +60,31 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
       }.to change { source_djinni.vacancies.count }.by(15)
     end
 
-    # The totals widget caches per-source counts for 5 minutes; without this the page
-    # keeps showing the previous run's numbers after a sync (test cache is a null_store,
-    # so the call itself is the observable).
-    it 'expires the cached per-source totals once the source is synced' do
-      expect(Vacancy::Operation::CountBySource).to receive(:expire!).at_least(:once)
+    context 'with a cache' do
+      include_context 'with memory cache'
 
-      operation.call
+      let(:totals) { -> { Vacancy::Operation::CountBySource.call.model } }
+
+      it 'expires what was computed from the bank once the source is synced' do
+        expect(totals.call).to eq({})
+
+        operation.call
+
+        expect(totals.call).to eq(source_djinni.id => 15)
+      end
+
+      it 'expires it when the source failed after saving a part of its vacancies' do
+        allow_any_instance_of(ApplyMate::Client::ImpersonateHttp).to receive(:get).with(a_string_including('djinni.co')) do |_instance, url|
+          raise ApplyMate::Client::ImpersonateHttp::BinaryError, 'gone' unless url.include?('page=1')
+
+          ApplyMate::Client::ImpersonateHttp::Response.new(djinni_html_content, {}, 200, url)
+        end
+        expect(totals.call).to eq({})
+
+        operation.call
+
+        expect(totals.call).to eq(source_djinni.id => 15)
+      end
     end
 
     # The host losing curl mid-run is not a proxy failure: the run stops, but the pages already
@@ -735,6 +754,18 @@ RSpec.describe Vacancy::Operation::SyncVacancies, type: :operation do
       operation.call
       expect(fetch_count).to eq(20)
       expect(source_dou.vacancies.pluck(:description).compact.size).to eq(20)
+    end
+
+    # The description pass takes hours; the vacancies the listing found are shown before it ends.
+    it 'expires the bank cache after the listing and after every batch of descriptions' do
+      stub_const('Vacancy::Operation::SyncVacancies::VACANCY_FETCH_BATCH', 10)
+      described = -> { source_dou.vacancies.where.not(description_html: [ nil, '' ]).count }
+      seen      = []
+      allow(Vacancy::BankCache).to receive(:expire!) { seen << [ source_dou.vacancies.count, described.call ] }
+
+      operation.call
+
+      expect(seen.uniq).to eq([ [ 20, 0 ], [ 20, 10 ], [ 20, 20 ] ])
     end
 
     it 'fetches descriptions even when vacancies are streamed in several batches' do

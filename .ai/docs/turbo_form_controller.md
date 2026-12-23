@@ -38,6 +38,7 @@ When `update` fires it:
 3. GETs `<form-action>/new` (create form) or `<form-action>/edit` (update form), or a custom URL if `data-turbo-form-url-value` is set.
 4. Replaces the nearest `<turbo-frame>` ancestor with the response fragment.
 5. Cancels any in-flight request before starting a new one (AbortController).
+   Until the last request ends, the enclosing `<turbo-frame>` carries `aria-busy="true"` (see "Loading state").
 6. If `data-turbo-form-history-value="true"` is set and the response rendered
    successfully, writes the fetched URL into the address bar (see below).
 
@@ -84,6 +85,20 @@ Puma answers **400** to a query string over 10 KB, so a form whose state can gro
 search bar: hundreds of tags) sets `'turbo-form-method-value': 'post'`. `update` then sends the
 same params in a POST body to `data-turbo-form-url-value`, which needs a POST route to the
 rendering action (`POST /vacancies/search` → `vacancies#index`). The default is `get`.
+
+## Loading state
+
+`update` marks the enclosing frame `aria-busy="true"` while its request runs — the attribute Turbo
+itself sets on a frame that a link or a pager loads. So the loading look is CSS only and covers
+both: name the frame a group and style what waits with `group-aria-busy/<name>:`.
+
+```slim
+= helpers.turbo_frame_tag 'vacancy-search', class: 'group/search' do
+  div class='transition group-aria-busy/search:blur-sm group-aria-busy/search:delay-150'
+```
+
+`Vacancy::Component::List` is the example: empty blurred cards under a spinner, the search bar
+untouched. Keep the short delay, so an answer from the cache does not flash.
 
 ## Address-bar sync (`data-turbo-form-history-value`)
 

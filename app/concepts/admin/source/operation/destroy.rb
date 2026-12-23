@@ -5,6 +5,7 @@ class Admin::Source::Operation::Destroy < ApplyMate::Operation::Base
     self.model = Source.find(params[:id])
     authorize! model, :destroy?
     model.destroy!
+    Vacancy::BankCache.expire! # its vacancies are gone too
     notice(I18n.t('admin.source.destroy.success'))
   end
 end

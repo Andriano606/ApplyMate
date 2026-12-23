@@ -16,6 +16,9 @@ export default class extends Controller {
   #activeRequest: AbortController | null = null;
 
   connect() {
+    // A page Turbo restores from its snapshot may have been copied mid-update
+    this.#markIdle(this.element.closest('turbo-frame'));
+
     this.element.addEventListener('turbo:submit-start', () =>
       this.#handleSubmitStart(),
     );
@@ -124,13 +127,17 @@ export default class extends Controller {
     const post = this.methodValue === 'post';
     const url = post ? basePath : `${basePath}?${params.toString()}`;
 
-    this.#activeRequest = new AbortController();
+    const request = new AbortController();
+    this.#activeRequest = request;
 
+    // The same mark Turbo puts on a frame it is loading itself, so one CSS rule
+    // (group-aria-busy) shows the loading state for links and for live forms.
     const turboFrame = form.closest('turbo-frame') as Element;
+    turboFrame?.setAttribute('aria-busy', 'true');
 
     try {
       const response = await turboFetch(url, turboFrame, {
-        signal: this.#activeRequest.signal,
+        signal: request.signal,
         ...(post && { method: 'POST', body: params }),
       });
       // Keep the address bar reproducing the rendered state (opt-in), so a hard
@@ -146,8 +153,18 @@ export default class extends Controller {
         console.error('Form update failed:', error);
       }
     } finally {
-      // Clear the active request when done
-      this.#activeRequest = null;
+      // A request aborted by a newer one leaves the frame and the controller to it
+      if (this.#activeRequest === request || this.#activeRequest === null) {
+        this.#activeRequest = null;
+        this.#markIdle(turboFrame);
+      }
+    }
+  }
+
+  // While Turbo loads the frame itself (it sets `busy` too), aria-busy is Turbo's to remove
+  #markIdle(turboFrame: Element | null) {
+    if (!turboFrame?.hasAttribute('busy')) {
+      turboFrame?.removeAttribute('aria-busy');
     }
   }
 

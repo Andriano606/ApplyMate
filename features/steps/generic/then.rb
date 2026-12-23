@@ -166,3 +166,8 @@ Then('I should see the table:') do |expected_table|
     end
   end
 end
+
+# Turbo changes the address after it has rendered a frame: wait for it before "I go back".
+Then('the address is {string}') do |path|
+  expect(page).to have_current_path(path, ignore_query: true)
+end

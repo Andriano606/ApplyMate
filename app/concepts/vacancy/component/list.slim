@@ -1,12 +1,26 @@
-.max-w-7xl.mx-auto.py-4
-  - if @vacancies.any?
-    .grid.grid-cols-1.gap-6.sm:grid-cols-2.lg:grid-cols-3
-      - @vacancies.each do |vacancy|
-        = render Vacancy::Component::Card.new(vacancy:)
-  - else
-    p.text-gray-500.dark:text-gray-400.text-center.py-12 = I18n.t('home.index.no_vacancy')
+/ Loading state (the #vacancy-search frame is aria-busy): the cards stay as empty boxes, what is
+/ in them is blurred away, and a spinner turns over them. It starts after a short delay, so an
+/ answer from the cache does not flash.
+.relative data-test-id='vacancy-results'
+  .max-w-7xl.mx-auto.py-4 class='group-aria-busy/search:pointer-events-none'
+    - if @vacancies.any?
+      .grid.grid-cols-1.gap-6.sm:grid-cols-2.lg:grid-cols-3 class=CARDS_LOADING
+        - @vacancies.each do |vacancy|
+          = render Vacancy::Component::Card.new(vacancy:)
+    - else
+      p.text-gray-500.dark:text-gray-400.text-center.py-12 class=LOADING = I18n.t('home.index.no_vacancy')
 
-- if paginate?
-  = helpers.will_paginate pager_pages, \
-      renderer: ApplyMate::Component::Table::PaginationRenderer, \
-      page_url: method(:page_url)
+  - if paginate?
+    div class=LOADING
+      = helpers.will_paginate pager_pages, \
+          renderer: ApplyMate::Component::Table::PaginationRenderer, \
+          page_url: method(:page_url)
+
+  div(class=[ 'pointer-events-none invisible absolute inset-0 z-10 pt-24 opacity-0 transition-opacity',
+              'group-aria-busy/search:visible group-aria-busy/search:opacity-100',
+              'group-aria-busy/search:delay-150' ])
+    .sticky.mx-auto.h-14.w-14.rounded-full.bg-white.p-2.shadow-lg.dark:bg-gray-800(
+        class='top-[45vh]' role='status' aria-label=I18n.t('vacancy.search.loading')
+        data-test-id='vacancy-results-spinner')
+      span(class=[ 'block h-full w-full animate-spin rounded-full border-4',
+                   'border-gray-200 dark:border-gray-600 border-t-indigo-500' ] aria-hidden='true')

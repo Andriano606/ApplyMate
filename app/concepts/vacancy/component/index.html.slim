@@ -1,7 +1,9 @@
 / Everything the frame response returns must live inside the frame: the endpoint
 / replaces #vacancy-search with this whole component, so a bar rendered outside
 / would be duplicated on every search update.
-= helpers.turbo_frame_tag 'vacancy-search', data: { turbo_action: 'advance' } do
+/ group/search: while the frame loads (aria-busy, set by Turbo for links and by turbo-form for
+/ the search bar) the List shows its loading state.
+= helpers.turbo_frame_tag 'vacancy-search', class: 'group/search', data: { turbo_action: 'advance' } do
   = render Vacancy::Component::TotalVacancies.new
   = render Vacancy::Component::SearchBar.new(include_tags: @include_tags,
           include_ops: @include_ops,

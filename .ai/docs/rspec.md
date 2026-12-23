@@ -73,6 +73,11 @@ end
 
 **Rule:** always call `refresh_index!` after indexing — without it the search won't see the new documents.
 
+## Caching
+
+The test cache is a `null_store`. An example about caching itself includes `'with memory cache'`
+(`spec/support/memory_cache.rb`), which gives it an empty `MemoryStore`.
+
 ## Job Specs
 
 The `rails_helper.rb` swaps the queue adapter to `:test` for `type: :job` specs:

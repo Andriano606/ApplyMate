@@ -17,3 +17,15 @@ Then('the search bar has {int} wanted and {int} unwanted tags') do |wanted, unwa
   expect(page).to have_css('input[name="include_tags[]"]', visible: :all, count: wanted)
   expect(page).to have_css('input[name="exclude_tags[]"]', visible: :all, count: unwanted)
 end
+
+VACANCY_SPINNER = '[data-test-id="vacancy-results-spinner"]'.freeze
+
+Then('the vacancy list is loading') do
+  expect(page).to have_css('#vacancy-search[aria-busy="true"]')
+  expect(page).to have_css(VACANCY_SPINNER, visible: :visible)
+end
+
+Then('the vacancy list is not loading') do
+  expect(page).to have_no_css('#vacancy-search[aria-busy="true"]')
+  expect(page).to have_no_css(VACANCY_SPINNER, visible: :visible)
+end
