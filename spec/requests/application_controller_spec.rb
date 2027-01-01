@@ -9,6 +9,8 @@ RSpec.describe ApplicationController, type: :request do
   end
 
   context 'with Safari 16.4' do
+    include_context 'with elasticsearch index'
+
     let(:safari_version) { '16.4' }
 
     it 'serves the home page' do
