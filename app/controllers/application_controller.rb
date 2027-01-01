@@ -5,8 +5,8 @@ class ApplicationController < ActionController::Base
   include OperationsMethods
   include UserHandling
 
-  # Only allow modern browsers supporting webp images, web push, badges, import maps, CSS nesting, and CSS :has.
-  allow_browser versions: :modern
+  # Tailwind CSS v4 supports Safari starting at 16.4.
+  allow_browser versions: { safari: 16.4, chrome: 120, firefox: 121, opera: 106, ie: false }
 
   # Dev convenience: when DEFAULT_LOGIN_EMAIL is set, start already signed in as
   # that user so each Conductor workspace skips the login flow. Registered only
