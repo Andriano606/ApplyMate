@@ -33,12 +33,33 @@
       p {
         margin: 0;
       }
+
+      .home-link {
+        display: inline-block;
+        margin-top: 1.5rem;
+        padding: 0.625rem 1.25rem;
+        border-radius: 0.5rem;
+        background: #4f46e5;
+        color: #fff;
+        font-weight: 600;
+        text-decoration: none;
+      }
+
+      .home-link:hover {
+        background: #4338ca;
+      }
+
+      .home-link:focus-visible {
+        outline: 2px solid #4f46e5;
+        outline-offset: 2px;
+      }
     </style>
   </head>
   <body>
     <main>
       <h1>Тестова сторінка ApplyMate</h1>
       <p>ApplyMate успішно віддає статичні HTML-сторінки.</p>
+      <a class="home-link" href="/">На головну</a>
     </main>
   </body>
 </html>
