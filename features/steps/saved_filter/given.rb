@@ -2,7 +2,7 @@ Given('the last User has a saved filter {string} with {int} wanted and {int} unw
   User.last.saved_filters.create!(
     name:,
     include_tags: (1..wanted).map { |n| "wanted technology #{n}" },
-    include_ops:  [ 'or' ] * (wanted - 1),
+    include_ops:  [ 'or' ] * [ wanted - 1, 0 ].max,
     exclude_tags: (1..unwanted).map { |n| "applicants based only in country #{n}" }
   )
 end

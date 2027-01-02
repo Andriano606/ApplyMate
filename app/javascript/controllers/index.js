@@ -55,6 +55,9 @@ application.register('number-stepper', NumberStepperController);
 import PhotoPreviewController from './photo_preview_controller';
 application.register('photo-preview', PhotoPreviewController);
 
+import ScrollToTopController from './scroll_to_top_controller';
+application.register('scroll-to-top', ScrollToTopController);
+
 import Select2Controller from './select2_controller';
 application.register('select2', Select2Controller);
 

@@ -13,3 +13,20 @@ end
 When('the vacancy search is let through') do
   @search_gate.close
 end
+
+When('I scroll down {int} pixels') do |pixels|
+  execute_script('window.scrollTo({ top: arguments[0], behavior: "instant" })', pixels)
+end
+
+When('I scroll to the bottom') do
+  execute_script('window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })')
+end
+
+# A real click, so a button that something covers fails the step. The position right after the
+# click tells an animated scroll from an instant one.
+When('I press the back to top button') do
+  execute_script(<<~JS)
+    document.addEventListener('click', () => { window.scrollAfterClick = window.scrollY }, { once: true })
+  JS
+  find(SCROLL_TO_TOP).click
+end

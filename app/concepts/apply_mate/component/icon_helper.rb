@@ -103,6 +103,10 @@ module ApplyMate::Component::IconHelper
       path: 'M8.25 4.5l7.5 7.5-7.5 7.5',
       style: :outline, view_box: '0 0 24 24'
     },
+    chevron_up: {
+      path: 'm4.5 15.75 7.5-7.5 7.5 7.5',
+      style: :outline, view_box: '0 0 24 24'
+    },
     burger: {
       path: 'M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5',
       style: :outline, view_box: '0 0 24 24'
