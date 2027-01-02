@@ -436,10 +436,10 @@ en:
         or hybrid))
       or: OR
       results_count:
-        few: Found %{count} vacancies
-        many: Found %{count} vacancies
-        one: Found %{count} vacancy
-        other: Found %{count} vacancies
+        few: Found %{formatted_count} vacancies
+        many: Found %{formatted_count} vacancies
+        one: Found %{formatted_count} vacancy
+        other: Found %{formatted_count} vacancies
       show_all_tags: Show all (%{total})
     show:
       actions: Vacancy actions
