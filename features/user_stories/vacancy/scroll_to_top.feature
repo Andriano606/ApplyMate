@@ -26,6 +26,24 @@ Feature: Back to top of the vacancy list
     Then the back to top button is shown
     And the back to top button covers no card or page link
 
+  # The pager is widest in the middle of a long list
+  Scenario Outline: The button leaves the page links free on a <width> pixel screen
+    Given the screen is <width> by <height>
+    And the vacancy list is on page 1667 of 3333
+    When I visit the Vacancy index page
+    And I scroll to the bottom
+    Then the back to top button is shown
+    And the back to top button covers no card or page link
+
+    Examples:
+      | width | height |
+      | 320   | 568    |
+      | 360   | 740    |
+      | 768   | 1024   |
+      | 1024  | 768    |
+      | 1152  | 800    |
+      | 1280  | 800    |
+
   Scenario: The button keeps working after the list is replaced
     Given the screen is 1280 by 800
     And the OAuth user is "Andrii" with email "andrii@example.com"

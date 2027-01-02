@@ -11,6 +11,9 @@
           saved_filter: @saved_filter,
           count: @vacancies.total_entries)
   = render Vacancy::Component::List.new(vacancies: @vacancies, search_params:)
+  / Room for the button at the very bottom, so that it covers neither the pager nor the last card.
+  / From xl up the button stands to the right of the widest pager.
+  .h-16.xl:hidden aria-hidden='true'
   / Below the navbar (z-40) and the modals and flashes (z-50)
   button.fixed.bottom-4.right-4.z-30.flex.h-12.w-12.items-center.justify-center.rounded-full.sm:bottom-6.sm:right-6(
     type='button' aria-label=I18n.t('vacancy.scroll_to_top') data-test-id='scroll-to-top'

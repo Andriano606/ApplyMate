@@ -8,6 +8,12 @@ Given('{int} vacancies exist') do |count|
   create_list(:vacancy, count, source: Source.last)
 end
 
+# Only the pager: the cards are those of the page that was asked for
+Given('the vacancy list is on page {int} of {int}') do |number, total|
+  pages = WillPaginate::Collection.new(number, WillPaginate.per_page, total * WillPaginate.per_page)
+  allow_any_instance_of(Vacancy::Component::List).to receive(:pager_pages).and_return(pages)
+end
+
 # Every search ("the next": only the first one) waits in the server until "the vacancy search is
 # let through", so a scenario can look at the page while its request is running.
 Given(/^the (next )?vacancy search is held back$/) do |only_next|
