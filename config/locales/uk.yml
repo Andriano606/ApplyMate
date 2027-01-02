@@ -437,10 +437,10 @@ uk:
       include_label: Що шукаємо? (напр. embedded і stm32 і (remote або віддалено))
       or: або
       results_count:
-        few: Знайдено %{count} вакансії
-        many: Знайдено %{count} вакансій
-        one: Знайдено %{count} вакансію
-        other: Знайдено %{count} вакансій
+        few: Знайдено %{formatted_count} вакансії
+        many: Знайдено %{formatted_count} вакансій
+        one: Знайдено %{formatted_count} вакансію
+        other: Знайдено %{formatted_count} вакансій
       show_all_tags: Показати всі (%{total})
     show:
       actions: Дії з вакансією

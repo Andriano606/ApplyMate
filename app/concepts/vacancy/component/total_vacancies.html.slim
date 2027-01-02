@@ -3,7 +3,8 @@
   ]
   .flex.flex-col.sm:flex-row.sm:items-center.gap-4
     .flex.items-baseline.gap-2
-      span.text-3xl.font-extrabold.text-gray-900.dark:text-gray-100 = total_count
+      span.text-3xl.font-extrabold.text-gray-900.dark:text-gray-100.whitespace-nowrap
+        = helpers.number_with_delimiter(total_count)
       span.text-sm.font-medium.text-gray-500.dark:text-gray-400 = I18n.t('vacancy.total_vacancies')
 
     .hidden.sm:block.self-stretch.w-px.bg-gray-200.dark:bg-gray-700
@@ -22,7 +23,7 @@
                 class: 'h-5 w-auto max-w-16 shrink-0 object-contain rounded', \
                 alt: item.source.name, **logo_dimensions(item.source))
           span.text-sm.font-medium.text-gray-700.dark:text-gray-300 = item.source.name
-          span.inline-flex.items-center.justify-center.rounded-full.bg-indigo-100.dark:bg-indigo-900 (
+          span.inline-flex.items-center.justify-center.rounded-full.bg-indigo-100.dark:bg-indigo-900.whitespace-nowrap (
             class="text-indigo-700 dark:text-indigo-300 text-xs font-bold px-2 py-0.5 min-w-[1.5rem]"
             )
-            = item.count
+            = helpers.number_with_delimiter(item.count)
