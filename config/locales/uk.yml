@@ -427,6 +427,7 @@ uk:
       details: Деталі
       view_original: Переглянути оригінал
     open_source_listing: Відкрити вакансії на %{source}
+    scroll_to_top: Нагору
     search:
       add: Додати
       and: і

@@ -20,3 +20,22 @@ Given(/^the (next )?vacancy search is held back$/) do |only_next|
 end
 
 After { @search_gate&.close }
+
+# Emulated, unlike a resized window: headless Chrome keeps windows wider than a phone.
+Given('the screen is {int} by {int}') do |width, height|
+  page.driver.browser.execute_cdp('Emulation.setDeviceMetricsOverride',
+                                  width:, height:, deviceScaleFactor: 1, mobile: false)
+  @emulated_screen = true
+end
+
+Given('I prefer reduced motion') do
+  page.driver.browser.execute_cdp('Emulation.setEmulatedMedia',
+                                  features: [ { name: 'prefers-reduced-motion', value: 'reduce' } ])
+  @emulated_media = true
+end
+
+# The browser is shared by all scenarios
+After do
+  page.driver.browser.execute_cdp('Emulation.clearDeviceMetricsOverride') if @emulated_screen
+  page.driver.browser.execute_cdp('Emulation.setEmulatedMedia', features: []) if @emulated_media
+end

@@ -79,6 +79,13 @@ Then the vacancy list is loading          # frame aria-busy + skeleton cards; al
 Then the address is "/vacancies"          # path only; wait for it before going back
 Given the main script never loads         # the page as first painted, before application.js
 When I go back                            # the browser's Back; Turbo restores its snapshot
+Given the screen is 390 by 780            # emulated viewport, reset after the scenario
+Given I prefer reduced motion             # emulated media feature, reset after the scenario
+When I scroll down 1600 pixels            # to that offset from the top, without animation
+When I scroll to the bottom
+When I press the back to top button       # a real click: fails if something covers the button
+Then the back to top button is shown      # also "is hidden"
+Then the vacancy list shows page 2
 ```
 
 ### Feedback and MCP modal

@@ -425,6 +425,7 @@ en:
       details: Деталі
       view_original: View original posting
     open_source_listing: Open vacancies on %{source}
+    scroll_to_top: Back to top
     search:
       add: Add
       and: AND
