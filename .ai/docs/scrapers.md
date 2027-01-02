@@ -262,7 +262,7 @@ window — the directory is the only path to every live job (~14k companies, ~16
 ## Adding a new scraper
 
 1. Create `app/concepts/apply_mate/scraper/my_site.rb` inheriting `ApplyMate::Scraper::Base`
-2. Add `'ApplyMate::Scraper::MySite'` to `Source::SCRAPERS` in `app/models/source.rb` (the admin source form select reads this constant)
+2. Add `'ApplyMate::Scraper::MySite'` to `Source::SCRAPERS` in `app/models/source.rb` (the admin source form select reads this constant) and its badge colour to `Vacancy::Component::SourceBadge::COLORS`
 3. Create the `Source` row with `scraper: 'ApplyMate::Scraper::MySite'`
 4. Declare `proxy_site` (the ProxyMate site slug — required) and override as needed: `listing_url`, `fetches_description?`, `lists_pages?` + `list_pages`, `discovers_pages?` (+ `Listing` from `fetch_listing`), `max_pages` (`http_client_class` is `ImpersonateHttp` for everyone)
 

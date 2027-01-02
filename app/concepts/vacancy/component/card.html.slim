@@ -4,7 +4,7 @@
       = render Vacancy::Component::CompanyLogo.new(vacancy: @vacancy)
       .flex.flex-col.gap-1
         span.text-sm.font-bold.text-gray-900.dark:text-gray-100.line-clamp-1 = @vacancy.company_name
-        .w-fit = badge(label: @vacancy.source.name, color: :green, variant: :pill)
+        .w-fit = render Vacancy::Component::SourceBadge.new(source: @vacancy.source)
 
   .flex.flex-col.gap-3.px-5.pt-3.pb-4.flex-1
     h3.text-xl.font-extrabold.text-gray-900.dark:text-gray-100.leading-tight.tracking-tight.line-clamp-1

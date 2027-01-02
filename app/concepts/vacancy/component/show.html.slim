@@ -11,7 +11,7 @@ div(class=GRID_CLASSES)
           p.truncate.text-base.font-semibold.text-gray-900.dark:text-gray-100 = @vacancy.company_name
         .mt-1.flex.flex-wrap.items-center.gap-x-3.gap-y-2.text-xs.text-gray-500.dark:text-gray-400
           span.sr-only = I18n.t('vacancy.show.source')
-          = badge(label: @vacancy.source.name, color: :green)
+          = render Vacancy::Component::SourceBadge.new(source: @vacancy.source)
           span.inline-flex.items-center.gap-1
             = icon(:clock, size: 4)
             = added_on
