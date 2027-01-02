@@ -25,13 +25,15 @@ html
     = javascript_include_tag 'first_paint', 'data-turbo-track': 'reload'
     = javascript_include_tag 'application', 'data-turbo-track': 'reload', type: 'module'
 
-  body#body(data-controller="hello form-submit")
+  body#body.min-h-screen.flex.flex-col(data-controller="hello form-submit")
     = render ApplyMate::Component::Navbar.new
     = render ApplyMate::Component::FlashList.new(flash_list: flash)
 
-    .min-h-screen.bg-gray-100.dark:bg-gray-900
+    .flex-1.bg-gray-100.dark:bg-gray-900
       .max-w-7xl.mx-auto.px-4.sm:px-6.lg:px-8.py-4.md:py-8
         #main-content = yield
+
+    = render ApplyMate::Component::Footer.new
 
     / Turbo modals are in #turbo-modals. Note, there will only be one at a time since they are replaced.
     / We use target: :_top in order for links in the modal to not trigger a turbo frame/stream request
