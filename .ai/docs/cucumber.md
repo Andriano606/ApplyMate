@@ -81,6 +81,16 @@ Given the main script never loads         # the page as first painted, before ap
 When I go back                            # the browser's Back; Turbo restores its snapshot
 ```
 
+### Page layout and footer
+
+```gherkin
+Given the window is 390 by 500                                  # CDP device metrics, undone after the scenario
+When I click on "Відгуки" in the footer                         # "I click on" would take the navbar link
+Then the footer is at the bottom of the window
+Then the footer follows the content
+Then the page does not scroll                                   # also "does not scroll sideways"
+```
+
 ### Feedback and MCP modal
 
 ```gherkin
