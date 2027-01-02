@@ -45,6 +45,6 @@ Transport failures, `429/502/503/504`, Cloudflare block/challenge pages and bloc
 ## Adding a new job board
 
 1. Create `app/concepts/apply_mate/scraper/my_site.rb` inheriting `ApplyMate::Scraper::Base`: constructor `(source, client)`, `fetch_listing(page:)`; override `proxy_site` (required — the slug of the site in ProxyMate's `GET /api/v1/sites`; ask for the site to be added there first), `listing_url`, `http_client_class`, (`lists_pages?` + `list_pages`) when the pages are read from the site at run start — e.g. We Work Remotely's category feeds or Robota.ua's per-branch search pages, `discovers_pages?` (+ a `Listing` from `fetch_listing`, and `max_pages` sized to the site) when pages link to further pages — e.g. Wellfound's company directory, and (`fetches_description?` + `fetch_description(url)`) only if needed.
-2. Add `'ApplyMate::Scraper::MySite'` to `Source::SCRAPERS` in `app/models/source.rb` (it validates inclusion and feeds the admin source form select).
+2. Add `'ApplyMate::Scraper::MySite'` to `Source::SCRAPERS` in `app/models/source.rb` (it validates inclusion and feeds the admin source form select), and give it a colour no other source has in `Vacancy::Component::SourceBadge::COLORS`.
 3. Create the `Source` row (admin UI: name, `base_url`, logo, scraper). Seeds for development live in `db/seeds/development/`.
 4. Add a spec for the scraper (see `.ai/docs/rspec.md`) — `SyncVacancies` picks the new source up through `Source.all`.
